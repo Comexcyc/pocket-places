@@ -137,6 +137,9 @@ nav [aria-pressed=true],.primary,#add{background:var(--pine);box-shadow:none}
 nav button,#tools button{white-space:normal;line-height:1.2}
 .flipped .back{background:#fffaf0;box-shadow:4px 5px #d4bea0}
 .guide blockquote{border-radius:3px;border-left:3px solid #a94331;box-shadow:none}
+#groups i,.front i{width:53px;height:47px}
+#groups i svg,.front i svg{display:block;width:49px;height:42px}
+@media(max-width:370px){.front i{width:44px;height:42px}.front i svg{width:42px;height:37px}}
 </style>
 <main>
 <header><div><small>POCKET PLACES</small><h1><span data-copy="口袋好去处">口袋好去处</span></h1><p id="count"></p></div>
@@ -166,12 +169,12 @@ nav button,#tools button{white-space:normal;line-height:1.2}
 </form></dialog>
 <script id="core">
 const categories=[
- ['🍽️','餐馆','#ffe1cd',/餐|饭|料理|拉面|火鍋|海鲜|marisqueira|churrascaria|restaurante|pizzaria|食堂|面馆|火锅|寿司|烤|小吃|restaurant|ramen|pizza|sushi|bistro|burger|kitchen|tasca|noodle|brunch/i],
- ['☕','咖啡','#f6e3c9',/咖啡|茶馆|café|cafe|coffee|espresso|roaster/i],
- ['🍰','甜点','#ffdfdf',/甜|烘焙|padaria|confeitaria|nata\b|面包|蛋糕|冰淇淋|gelato|bakery|pastel|cake|patisserie/i],
- ['🌳','散步','#dcefd6',/散步|公园|花园|海滩|步道|park|praia|garden|jardim|beach|miradouro/i],
- ['🏛️','逛逛','#e6e2fc',/逛逛|书店|博物|livraria|mercado|美术|商场|集市|museum|museu|market|gallery|loja/i],
- ['📍','其他','#dceef6',/./]]
+ ['plate','餐馆','#ffe1cd',/餐|饭|料理|拉面|火鍋|海鲜|marisqueira|churrascaria|restaurante|pizzaria|食堂|面馆|火锅|寿司|烤|小吃|restaurant|ramen|pizza|sushi|bistro|burger|kitchen|tasca|noodle|brunch/i],
+ ['coffee','咖啡','#f6e3c9',/咖啡|茶馆|café|cafe|coffee|espresso|roaster/i],
+ ['cake','甜点','#ffdfdf',/甜|烘焙|padaria|confeitaria|nata\b|面包|蛋糕|冰淇淋|gelato|bakery|pastel|cake|patisserie/i],
+ ['tree','散步','#dcefd6',/散步|公园|花园|海滩|步道|park|praia|garden|jardim|beach|miradouro/i],
+ ['museum','逛逛','#e6e2fc',/逛逛|书店|博物|livraria|mercado|美术|商场|集市|museum|museu|market|gallery|loja/i],
+ ['pin','其他','#dceef6',/./]]
 function classify(name){const i=categories.findIndex(c=>c[3].test(name));return i<0?5:i}
 function extract(raw){
  const token=raw.match(/https?:\/\/[^\s<>，。]+/i)?.[0]
@@ -770,9 +773,22 @@ const states=[tr('想去'),tr('去过'),tr('想再去')]
 let items=[],group=-1,stage=-1,editing=null,auto=true,inbox=[],active=null
 const key='pocket.v1'
 function node(tag,text){const el=document.createElement(tag);el.textContent=text;return el}
+const categoryDrawings={
+ plate: `<path d="M12 12v11q0 3 3 4v19m3-34v10q0 4-3 5m0-16v11M51 12q-5 5-5 17h5v17" fill="none" stroke="#80523c" stroke-width="2.4" stroke-linecap="round"/><ellipse cx="32" cy="31" rx="14" ry="15" fill="#b99577"/><circle cx="32" cy="29" r="14" fill="url(#COLOR)"/><circle cx="32" cy="29" r="9" fill="#f3d9b8" stroke="#c49b78"/><path d="M22 24q3-6 10-7" fill="none" stroke="#fffae9" stroke-width="2" stroke-linecap="round"/>`,
+ coffee: `<ellipse cx="31" cy="44" rx="23" ry="6" fill="#c49170"/><ellipse cx="31" cy="42" rx="23" ry="6" fill="#f9ddb8"/><path d="M44 23h5c9 0 7 12-6 13" fill="none" stroke="#925041" stroke-width="5"/><path d="M14 22h32l-3 15q-3 8-13 8t-13-8z" fill="url(#COLOR)"/><ellipse cx="30" cy="22" rx="16" ry="5.5" fill="#ffe2c4"/><ellipse cx="30" cy="22" rx="12.5" ry="3.3" fill="#573627"/><path d="M25 14c-6-4 4-5 0-10m11 10c-6-4 4-5 0-10" fill="none" stroke="#947055" stroke-width="1.5" stroke-linecap="round"/>`,
+ cake: `<ellipse cx="32" cy="45" rx="22" ry="6" fill="#efcfaa"/><path d="M13 26l34-13 4 22-4 9-34-4z" fill="url(#COLOR)"/><path d="M13 31l34 4 3-4m-37 5 34 4 3-4" fill="none" stroke="#87442e" stroke-width="1.7"/><path d="M13 26l12-14q15-4 22 1l4 14-4 4z" fill="#fff1d2"/><circle cx="34" cy="15" r="5" fill="#af4635"/><path d="M34 12q0-5 5-5" fill="none" stroke="#566344" stroke-width="1.5"/>`,
+ tree: `<path d="M31 48V24m0 12 9-9m-9 12-8-7" fill="none" stroke="#81543a" stroke-width="6" stroke-linecap="round"/><path d="M14 34c-9-5-7-17 1-20 1-11 17-13 22-5 9-3 17 4 15 11 8 7 1 17-8 17-6 5-12 2-17-1-5 3-10 2-13-2z" fill="url(#COLOR)"/><path d="M15 22q3-12 14-13" fill="none" stroke="#d1dca4" stroke-width="2.4" stroke-linecap="round"/>`,
+ museum: `<path d="M12 43h40v5H12z" fill="#945c45"/><path d="M15 39h34v5H15z" fill="#c89668"/><path d="M18 22h28v18H18z" fill="#835b46"/><path d="M19 21h5v19h-5zm10 0h6v19h-6zm11 0h5v19h-5z" fill="url(#COLOR)"/><path d="M12 21 32 8l20 13v3H12z" fill="#a95039"/><path d="m18 19 14-9 14 9z" fill="#e6ac79"/><circle cx="32" cy="16" r="2" fill="#81503b"/>`,
+ pin: `<path d="m10 36 13-7 11 5 16-6 5 14-16 7-14-5-11 4z" fill="#ead6ad" stroke="#9e8062"/><path d="m23 29 2 15m9-10 5 15" stroke="#a9a078"/><path d="M32 43c-3-7-13-14-13-24a13 13 0 0 1 26 0c0 10-10 17-13 24z" fill="url(#COLOR)" stroke="#9c4736" stroke-width="1.2"/><circle cx="32" cy="19" r="5" fill="#fff1d5"/><path d="M23 17q1-6 7-8" fill="none" stroke="#ffc7a6" stroke-width="2" stroke-linecap="round"/>`
+}
+const iconColors={plate:['#fff7dd','#ddaf86'],coffee:['#d58b68','#a04f3c'],cake:['#f8cb92','#d87956'],tree:['#94a76d','#4c6446'],museum:['#fff0c9','#c69b6f'],pin:['#de8762','#ad4a3b']}
+let nextIconId=0
 function categoryIcon(symbol){
- const icon=node('i',symbol)
+ const icon=node('i','')
  icon.setAttribute('aria-hidden','true')
+ const gradient='icon-color-'+nextIconId++
+ const [light,dark]=iconColors[symbol]
+ icon.innerHTML=`<svg viewBox="0 0 64 54" xmlns="http://www.w3.org/2000/svg" focusable="false"><defs><linearGradient id="${gradient}" x2=".28" y2="1"><stop stop-color="${light}"/><stop offset="1" stop-color="${dark}"/></linearGradient></defs><ellipse cx="32" cy="48" rx="21" ry="3.5" fill="#67442f" opacity=".16"/>${categoryDrawings[symbol].replaceAll('COLOR',gradient)}</svg>`
  return icon
 }
 function filters(id,labels,current,choose){
@@ -901,18 +917,18 @@ function details(x){
 function placeCard(x){
  const card=node('article',''),turn=node('div',''),front=node('button',''),back=node('section','')
  turn.className='turn';front.className='front';back.className='back'
- const [emoji,category,tint]=categories[x.cat]
+ const [symbol,category,tint]=categories[x.cat]
  card.style.setProperty('--tint',tint)
  const summary=node('div',''),meta=node('p',''),badge=node('span',states[x.stage])
  badge.dataset.stage=x.stage
  meta.append(badge,x.area)
  summary.append(node('strong',x.name),meta)
  if(x.note)summary.append(node('p',x.note))
- front.append(categoryIcon(emoji),summary,node('em',tr('翻面 ↻')))
+ front.append(categoryIcon(symbol),summary,node('em',tr('翻面 ↻')))
  front.setAttribute('aria-label',x.name+tr('，翻面查看详情'))
  const top=node('div',''),close=node('button',tr('↶ 翻回')),actions=node('div','')
  top.className=actions.className='row'
- top.append(node('small',emoji+' '+tr(category)+' · '+states[x.stage]),close)
+ top.append(node('small',tr(category)+' · '+states[x.stage]),close)
  back.append(top,node('strong',x.name))
  const facts=node('dl','')
  for(const [k,v] of [[tr('位置'),x.area||tr('尚未填写')],[tr('收藏理由'),x.note||tr('尚未填写')],[tr('来源清单'),x.collection],[tr('标签'),x.tags],[tr('收录日期'),x.added&&new Date(x.added).toLocaleDateString(locale)]]){
@@ -1011,7 +1027,7 @@ $('files').onchange=async()=>{
   $('report').textContent=tr('新增 {n} 处 · 重复 {m} 处 · 无法识别 {s} 条',{n:pending.length,m:duplicates,s:skipped})
   for(const x of pending){
    const line=node('label',''),select=node('select','')
-   categories.forEach(c=>select.add(new Option(c[0]+' '+tr(c[1]))))
+   categories.forEach(c=>select.add(new Option(tr(c[1]))))
    select.selectedIndex=x.cat
    select.onchange=()=>x.cat=select.selectedIndex
    line.append(node('strong',x.name),select)
