@@ -5,55 +5,100 @@
 <meta name="referrer" content="no-referrer">
 <title>口袋好去处 · Pocket Places</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#fffaf0;color:#41392f;font:16px/1.5 system-ui,sans-serif}
-main,dialog{max-width:620px;margin:auto;padding:22px}
-header,.row,nav,article{display:flex;align-items:center;gap:10px}
-header{justify-content:space-between;margin:9px 0 22px}
-h1,h2,p{margin:0}h1{font-size:29px;letter-spacing:1px}h2{font-size:20px}
-small,p{color:#806e60;font-size:14px}small{font-weight:750;color:#ae5239;letter-spacing:2px}
-svg{width:29%;max-width:130px}
-input,textarea,select,button,a{font:inherit;color:inherit;border:0;border-radius:16px;padding:12px;background:white}
-input,textarea,select{width:100%;border:1px solid #ecdfcf;display:block;margin:4px 0;resize:vertical}
-button,a{cursor:pointer;white-space:nowrap;font-weight:650;text-decoration:none}
-button:active{transform:scale(.97)}
-nav{overflow:auto;padding:16px 0;scrollbar-width:none;gap:7px}
-nav button{font-size:14px;padding:9px 13px;background:#f4ecdf}
-[aria-pressed=true],.primary{background:#374f42;color:white}
-#groups{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:25px}
-#groups button{padding:10px 0;border-radius:20px;color:#41392f;border:2px solid transparent;font-size:14px}
-#groups [aria-pressed=true]{border-color:#374f42;box-shadow:0 3px #374f42}
-i{font-style:normal;font-size:28px;display:block}
-b{font-size:12px;margin-left:5px;opacity:.72}
+*{box-sizing:border-box}
+:root{--ink:#302f2a;--pine:#285849;--muted:#776e64;--paper:#fbf8f2;--rim:inset 0 1px 1px #ffffffda}
+body{margin:0;color:var(--ink);font:16px/1.5 system-ui,sans-serif;background:radial-gradient(ellipse at 70% 0,#e2ede6,transparent 460px),var(--paper);min-height:100vh}
+main,dialog{max-width:620px;margin:auto;padding:20px}
+header,.row,nav,article{display:flex;align-items:center;gap:12px}
+header{position:relative;isolation:isolate;overflow:hidden;justify-content:space-between;margin:-20px -20px 0;padding:24px 21px 43px;background:linear-gradient(120deg,#fff3d8 10%,#ffedcd55 65%),linear-gradient(#aedcd8,#fff4d8 73%);}
+header>div{z-index:1}
+h1,h2,p{margin:0}h1{font-size:clamp(25px,7vw,32px);letter-spacing:1px;margin:1px 0 4px;color:#213e34}h2{font-size:20px}
+small,p{color:var(--muted);font-size:14px}
+small{font-size:11px;font-weight:800;color:#9e4b2f;letter-spacing:2px}
+#count{color:#565746;font-size:13px;font-weight:540}
+.land{position:absolute;inset:auto 0 0;width:100%;height:100%;z-index:-1}
+.bear{width:34%;max-width:145px;position:absolute;right:4%;bottom:27px;filter:drop-shadow(0 5px 3px #50391a26)}
+input,textarea,select,button,a{font:inherit;color:inherit;border:0;border-radius:15px;padding:12px;background:white}
+input,textarea,select{width:100%;border:1px solid #e6dfd5;display:block;margin:4px 0;resize:vertical;box-shadow:inset 0 2px 4px #61431e09}
+:focus-visible{outline:3px solid #588b78;outline-offset:2px}
+.search{display:block;position:relative;margin:-26px 0 20px}
+.search svg{position:absolute;left:16px;top:15px;width:21px;color:#637c70}
+#search{padding:13px 15px 13px 47px;margin:0;font-size:15px;border-radius:19px;border:1px solid #fff;background:linear-gradient(175deg,white,#fffdf9);box-shadow:0 2px 3px #63493210,0 8px 18px -5px #64442426}
+button,a{cursor:pointer;white-space:nowrap;font-weight:650;text-decoration:none;-webkit-tap-highlight-color:transparent;transition:transform .16s,box-shadow .16s}
+nav{margin:0 0 20px;gap:3px;padding:4px;background:#ece9df;border-radius:17px;box-shadow:inset 0 2px 4px #4e391315,0 1px #fff}
+nav button{flex:1;font-size:14px;padding:9px 0;background:none;color:#645e56;border-radius:13px}
+nav [aria-pressed=true],.primary,#add{background:linear-gradient(165deg,#477a65,#235544);color:white;box-shadow:inset 0 1px 1px #ffffff66,0 2px 0 #183b30,0 5px 10px -3px #183b3040}
+#groups{display:grid;grid-template-columns:repeat(3,1fr);gap:19px 12px;margin:28px 0 27px}
+#groups button{position:relative;isolation:isolate;padding:7px 0 9px;border-radius:17px;color:#423a33;font-size:14px;background:linear-gradient(165deg,#ffffff75,transparent 70%),var(--tint);box-shadow:var(--rim),inset 0 -2px 1px #5432060e,0 2px 2px #6844220b,0 7px 12px -6px #64452a30}
+#groups button:before,#groups button:after{content:"";position:absolute;z-index:-1}
+#groups button:before{left:2px;top:-7px;width:51%;height:18px;border-radius:11px 11px 0 0;background:var(--tint);filter:saturate(1.3) brightness(.93)}
+#groups button:after{inset:0;border-radius:inherit;background:inherit;box-shadow:var(--rim),inset 0 -2px 1px #55320e0b}
+#groups [aria-pressed=true]{outline:2px solid var(--pine);outline-offset:2px;transform:translateY(-2px)}
+i{font-style:normal;font-size:30px;display:block;text-align:center}
+#groups i{filter:drop-shadow(0 3px 2px #533c2430);line-height:1.42}
+b{position:absolute;right:8px;top:8px;border-radius:10px;font-size:11px;color:#64584d;padding:1px 6px;background:#ffffffa8;box-shadow:0 1px 2px #7850240c}
 .row{justify-content:space-between}
-article{background:white;border:1px solid #f1e6d7;border-radius:22px;padding:13px;margin:12px 0;box-shadow:0 3px #f4ebde}
-article i{padding:10px;border-radius:17px}
-article button{flex:1;text-align:left;white-space:normal;overflow-wrap:anywhere;padding:0}
-article a{background:#f4f4e9;color:#375a47;font-size:14px}
-#add{background:#ffad87;color:#412d26;padding:10px 16px}
-dialog{border:none;background:#fffaf0;color:inherit;width:96%;border-radius:26px;max-height:93vh}
-dialog::backdrop{background:#30271e66}
+article{background:linear-gradient(115deg,#fff,#fffdfa);border:1px solid #fff;border-radius:22px;padding:14px;margin:13px 0;box-shadow:0 1px 3px #50361912,0 8px 20px -8px #5137171b}
+article i{padding:8px;border-radius:17px;line-height:1.3;box-shadow:inset 0 2px 4px #68491719,0 1px white;background:linear-gradient(135deg,transparent,#ffffff70),var(--tint)}
+article button{min-width:0;flex:1;text-align:left;white-space:normal;overflow-wrap:anywhere;padding:0;background:none;font-weight:450}
+article strong{font-size:17px;line-height:1.35}
+article p{font-size:13px;margin-top:4px}
+article span{display:inline-block;font-size:11px;padding:2px 7px;border-radius:8px;background:#ffeddc;color:#984e22;font-weight:650;margin-right:6px}
+article span[data-stage="1"]{background:#e8f1f8;color:#375a7a}
+article span[data-stage="2"]{background:#dff1e3;color:#265a41}
+article a{background:#edf4ee;color:#265744;font-size:13px;padding:12px 10px;border:1px solid #dfece3;box-shadow:0 2px 2px #2b563e0b,var(--rim)}
+#add{padding:9px 15px;font-size:14px}
+dialog{border:1px solid white;background:linear-gradient(150deg,#fffdf7,var(--paper));color:inherit;width:94%;border-radius:26px;max-height:93vh;box-shadow:0 24px 80px #30271e42}
+dialog::backdrop{background:#20352c59;backdrop-filter:blur(6px)}
 label{display:block;font-size:14px;margin:12px 0}
 label>*{font-size:16px}
 #save{flex:1}#remove{color:#a03928}
-#blank{text-align:center;padding:26px 0}
-#demo{background:#f7e9d8;margin-top:16px}
+#blank{text-align:center;padding:26px 8px;border:1px dashed #d9cdbd;background:#ffffff66;border-radius:21px;margin-top:18px}
+#demo{background:#f7e9d8;margin-top:16px;box-shadow:0 2px #dfcfba}
 [hidden]{display:none!important}
-@media(max-width:370px){main{padding:13px}h1{font-size:24px}article{gap:7px;padding:10px}}
+@media(min-width:640px){main{margin:22px auto}header{border-radius:30px}header{padding-bottom:54px}.bear{right:9%}}
+@media(max-width:370px){main{padding:13px}header{margin:-13px -13px 0;padding-left:14px}article{gap:7px;padding:10px}article i{font-size:23px}b{right:4px;top:5px;padding:1px 4px}#groups{column-gap:9px}}
+@media(hover:hover){#groups button:hover,article a:hover,#add:hover{transform:translateY(-3px)}}
+@media(prefers-reduced-motion:no-preference){button:active,article a:active,#groups button:active,#add:active{transform:scale(.97) translateY(1px)}}
+@media(prefers-reduced-motion:reduce){button,a{transition:none}}
 </style>
 <main>
 <header><div><small>POCKET PLACES</small><h1>口袋好去处</h1><p id="count"></p></div>
-<svg viewBox="0 0 134 108" fill="none" stroke="#573f31" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
-<ellipse cx="70" cy="99" rx="47" ry="5" stroke="none" fill="#edddc5"/>
+<svg class="land" aria-hidden="true" viewBox="0 0 400 180" preserveAspectRatio="none">
+<defs>
+<linearGradient id="hill" x2="0.2" y2="1"><stop stop-color="#a7c695"/><stop offset="1" stop-color="#639581"/></linearGradient>
+<linearGradient id="fade"><stop stop-color="#fff3dc"/><stop offset=".58" stop-color="#fff3dc" stop-opacity="0"/></linearGradient>
+<radialGradient id="sun"><stop stop-color="#fffbd8"/><stop offset="1" stop-color="#ffd077"/></radialGradient>
+</defs>
+<circle cx="266" cy="50" r="32" fill="#fff6cd" opacity=".45"/><circle cx="266" cy="50" r="24" fill="url(#sun)"/>
+<path fill="#fffdf3" opacity=".88" d="M167 47q0-9 12-9a14 14 0 0 1 27-4q15-4 18 13zm151-20q2-9 14-8a11 11 0 0 1 21-1q14-3 15 9z"/>
+<path fill="#b9d1c5" d="M0 114Q55 80 125 110T255 93T400 66V180H0Z"/>
+<path fill="#89b2a1" d="M0 148Q99 100 147 130Q228 72 298 106Q356 120 400 78V180H0Z"/>
+<g fill="#fff2d5"><path d="M202 130V98l14-10 14 10v32M234 130V110l10-9 10 9v20M366 121V92l12-10 12 10v29"/></g>
+<path d="M199 99l17-12 17 12m-1 12 12-11 12 11m107-18 15-12 15 12" fill="none" stroke="#dc8156" stroke-width="4" stroke-linecap="round"/>
+<path stroke="#96755a" stroke-width="4" d="M210 103v6m12-6v6m156-11v8"/>
+<path d="M0 131Q54 100 133 119T272 114T400 111V180H0Z" fill="#c6d59d"/>
+<path d="M0 153Q102 108 192 137T347 125Q380 106 400 113V180H0Z" fill="url(#hill)"/>
+<path d="M173 163Q247 139 228 131T269 116Q215 128 238 131T218 165" fill="#ffe2aa"/>
+<path d="M0 144q4-34 25-18q17-17 26 6q14-8 26 12M347 145q6-23 23-19q4-28 17-17q5-13 13-13v60" fill="#588d73"/>
+<path d="M0 0H400V180H0Z" fill="url(#fade)"/>
+<path d="M224 59q4-2 7 3q2-5 7-5m-28 9q3-1 5 2q2-4 5-4" stroke="#597863" stroke-width="1.7" fill="none" stroke-linecap="round"/>
+</svg>
+<svg class="bear" viewBox="0 0 134 108" fill="none" stroke="#573f31" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+<defs>
+<radialGradient id="fur" cx="38%" cy="24%" r="80%"><stop stop-color="#ffe2a6"/><stop offset=".7" stop-color="#efb26d"/><stop offset="1" stop-color="#db8e53"/></radialGradient>
+<linearGradient id="pocket" x2=".15" y2="1"><stop stop-color="#abd9af"/><stop offset="1" stop-color="#60a28a"/></linearGradient>
+</defs>
 <g transform="rotate(-8 64 54)">
-<path d="M28 52Q23 34 36 23Q25 2 47 7Q56 8 56 18Q69 15 79 19Q91 -1 102 15Q106 24 97 30Q106 40 102 57L95 73H33Z" fill="#f3bf80"/>
+<path d="M28 52Q23 34 36 23Q25 2 47 7Q56 8 56 18Q69 15 79 19Q91 -1 102 15Q106 24 97 30Q106 40 102 57L95 73H33Z" fill="url(#fur)"/>
 <path d="M50 35v4m29-4v4m-19 2q4 8 9 0"/>
 <path d="M39 44h5m41 0h5" stroke="#ee856c" stroke-width="6"/>
-<path d="M19 48H111L106 82Q65 117 24 82Z" fill="#9fc9a1"/>
+<path d="M19 48H111L106 82Q65 117 24 82Z" fill="url(#pocket)"/>
 <path d="M25 57H105" stroke="#fff9db" stroke-dasharray="4 6"/>
-<rect x="34" y="46" width="17" height="14" rx="7" fill="#f3bf80"/><rect x="80" y="46" width="17" height="14" rx="7" fill="#f3bf80"/>
+<rect x="34" y="46" width="17" height="14" rx="7" fill="url(#fur)"/><rect x="80" y="46" width="17" height="14" rx="7" fill="url(#fur)"/>
 <path d="M65 85Q42 69 57 66Q62 65 65 70Q73 60 78 70Q80 76 65 85" fill="#ff987b"/>
 </g><path d="M113 9v14m-7-7h14M9 33v10m-5-5h10" stroke="#e9a43c"/></svg></header>
-<input type="search" id="search" placeholder="搜店名、街区或收藏理由" aria-label="搜索收藏">
+<div class="search"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg><input type="search" id="search" placeholder="搜店名、街区或收藏理由" aria-label="搜索收藏"></div>
 <nav id="tabs"></nav><div id="groups"></div>
 <div class="row"><h2 id="heading"></h2><button id="add">＋ 收藏地点</button></div>
 <div id="list"></div>
@@ -116,7 +161,7 @@ function render(){
  filters('tabs',['全部',...states],stage,i=>stage=i)
  $('groups').replaceChildren(...categories.map(([icon,label,color],i)=>{
   const b=node('button','')
-  b.style.background=color
+  b.style.setProperty('--tint',color)
   b.append(node('i',icon),label,node('b',matches.filter(x=>x.cat===i).length))
   b.setAttribute('aria-pressed',group===i)
   b.onclick=()=>{group=group===i?-1:i;render()}
@@ -129,8 +174,11 @@ function render(){
  $('hint').textContent=items.length?'没有匹配的地点，换个分类或关键词吧。':'点「＋ 收藏地点」，贴入 Google Maps 链接。'
  $('list').replaceChildren(...rows.map(x=>{
   const card=node('article',''), icon=node('i',categories[x.cat][0]), edit=node('button',''), map=node('a','地图 ↗')
-  icon.style.background=categories[x.cat][2]
-  edit.append(node('strong',x.name),node('p',[states[x.stage],x.area].filter(Boolean).join(' · ')))
+  icon.style.setProperty('--tint',categories[x.cat][2])
+  const meta=node('p',''),badge=node('span',states[x.stage])
+  badge.dataset.stage=x.stage
+  meta.append(badge,x.area)
+  edit.append(node('strong',x.name),meta)
   if(x.note)edit.append(node('p',x.note))
   edit.onclick=()=>openSheet(x)
   map.href=extract(x.url).url||'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(x.name+' '+x.area)
