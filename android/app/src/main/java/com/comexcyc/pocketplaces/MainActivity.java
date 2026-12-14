@@ -3,6 +3,7 @@ package com.comexcyc.pocketplaces;
 import android.app.Activity;
 import android.content.Intent;
 import android.os.Bundle;
+import android.net.Uri;
 import android.webkit.*;
 import org.json.JSONObject;
 import java.util.ArrayDeque;
@@ -10,6 +11,20 @@ import java.util.UUID;
 
 public class MainActivity extends Activity {
     private WebView view;
+    private ValueCallback<Uri[]> chooser;
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != 42 || chooser == null) return;
+        Uri[] files = null;
+        if (resultCode == RESULT_OK && data != null) {
+            if (data.getClipData() != null) {
+                files = new Uri[data.getClipData().getItemCount()];
+                for (int i = 0; i < files.length; i++) files[i] = data.getClipData().getItemAt(i).getUri();
+            } else if (data.getData() != null) files = new Uri[]{data.getData()};
+        }
+        chooser.onReceiveValue(files);
+        chooser = null;
+    }
     private boolean ready;
     private final ArrayDeque<String> pending = new ArrayDeque<>();
 
@@ -25,7 +40,17 @@ public class MainActivity extends Activity {
         view.getSettings().setJavaScriptEnabled(true);
         view.getSettings().setDomStorageEnabled(true);
         view.getSettings().setAllowFileAccess(false);
-        view.setWebChromeClient(new WebChromeClient());
+        view.setWebChromeClient(new WebChromeClient() {
+            @Override public boolean onShowFileChooser(WebView web, ValueCallback<Uri[]> callback,
+                                                       FileChooserParams params) {
+                if (chooser != null) chooser.onReceiveValue(null);
+                chooser = callback;
+                Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                startActivityForResult(pick, 42);
+                return true;
+            }
+        });
         view.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView w, WebResourceRequest request) {
                 if ("https".equals(request.getUrl().getScheme()) || "http".equals(request.getUrl().getScheme()))

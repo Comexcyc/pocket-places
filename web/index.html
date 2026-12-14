@@ -9,7 +9,7 @@
 :root{--ink:#302f2a;--pine:#285849;--muted:#776e64;--paper:#fbf8f2;--rim:inset 0 1px 1px #ffffffda}
 body{margin:0;color:var(--ink);font:16px/1.5 system-ui,sans-serif;background:radial-gradient(ellipse at 70% 0,#e2ede6,transparent 460px),var(--paper);min-height:100vh}
 main,dialog{max-width:620px;margin:auto;padding:20px}
-header,.row,nav,article{display:flex;align-items:center;gap:12px}
+header,.row,nav{display:flex;align-items:center;gap:12px}
 header{position:relative;isolation:isolate;overflow:hidden;justify-content:space-between;margin:-20px -20px 0;padding:24px 21px 43px;background:linear-gradient(120deg,#fff3d8 10%,#ffedcd55 65%),linear-gradient(#aedcd8,#fff4d8 73%);}
 header>div{z-index:1}
 h1,h2,p{margin:0}h1{font-size:clamp(25px,7vw,32px);letter-spacing:1px;margin:1px 0 4px;color:#213e34}h2{font-size:20px}
@@ -38,9 +38,7 @@ i{font-style:normal;font-size:30px;display:block;text-align:center}
 #groups i{filter:drop-shadow(0 3px 2px #533c2430);line-height:1.42}
 b{position:absolute;right:8px;top:8px;border-radius:10px;font-size:11px;color:#64584d;padding:1px 6px;background:#ffffffa8;box-shadow:0 1px 2px #7850240c}
 .row{justify-content:space-between}
-article{background:linear-gradient(115deg,#fff,#fffdfa);border:1px solid #fff;border-radius:22px;padding:14px;margin:13px 0;box-shadow:0 1px 3px #50361912,0 8px 20px -8px #5137171b}
 article i{padding:8px;border-radius:17px;line-height:1.3;box-shadow:inset 0 2px 4px #68491719,0 1px white;background:linear-gradient(135deg,transparent,#ffffff70),var(--tint)}
-article button{min-width:0;flex:1;text-align:left;white-space:normal;overflow-wrap:anywhere;padding:0;background:none;font-weight:450}
 article strong{font-size:17px;line-height:1.35}
 article p{font-size:13px;margin-top:4px}
 article span{display:inline-block;font-size:11px;padding:2px 7px;border-radius:8px;background:#ffeddc;color:#984e22;font-weight:650;margin-right:6px}
@@ -57,10 +55,39 @@ label>*{font-size:16px}
 #demo{background:#f7e9d8;margin-top:16px;box-shadow:0 2px #dfcfba}
 [hidden]{display:none!important}
 @media(min-width:640px){main{margin:22px auto}header{border-radius:30px}header{padding-bottom:54px}.bear{right:9%}}
-@media(max-width:370px){main{padding:13px}header{margin:-13px -13px 0;padding-left:14px}article{gap:7px;padding:10px}article i{font-size:23px}b{right:4px;top:5px;padding:1px 4px}#groups{column-gap:9px}}
+@media(max-width:370px){main{padding:13px}header{margin:-13px -13px 0;padding-left:14px}article i{font-size:23px}b{right:4px;top:5px;padding:1px 4px}#groups{column-gap:9px}}
 @media(hover:hover){#groups button:hover,article a:hover,#add:hover{transform:translateY(-3px)}}
 @media(prefers-reduced-motion:no-preference){button:active,article a:active,#groups button:active,#add:active{transform:scale(.97) translateY(1px)}}
 @media(prefers-reduced-motion:reduce){button,a{transition:none}}
+article{perspective:1200px;margin:13px 0}
+.turn{position:relative;transform-style:preserve-3d;transition:transform .48s cubic-bezier(.2,.72,.28,1)}
+.flipped .turn{transform:rotateY(180deg)}
+.front,.back{display:block;width:100%;text-align:left;border:1px solid white;padding:14px;border-radius:22px;box-shadow:0 1px 3px #50361912,0 8px 20px -8px #5137171b;white-space:normal;overflow-wrap:anywhere;-webkit-backface-visibility:hidden;backface-visibility:hidden}
+.front{display:flex;align-items:center;gap:12px;background:linear-gradient(115deg,#fff,#fffdfa);font-weight:450;transform:rotateY(0deg)}
+.front div{flex:1;min-width:0}
+.front p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.front em,.back button{font:650 13px system-ui;color:var(--pine);background:#edf4ee;padding:10px;border-radius:14px;white-space:nowrap}
+.back{cursor:pointer;transform:rotateY(180deg);background:linear-gradient(145deg,var(--tint),#fffefa 65%)}
+.back,.flipped .front{position:absolute;top:0;left:0;pointer-events:none;max-height:100%;overflow:hidden}
+.flipped .back{position:relative;pointer-events:auto;max-height:none;overflow:visible}
+.back small{color:#554334;letter-spacing:1px;font-size:12px}
+.back strong{display:block;margin:4px 0;font-size:20px}
+.back dl{display:grid;grid-template-columns:auto 1fr;gap:6px 15px;margin:10px 0 14px;padding-bottom:14px;border-bottom:1px dashed #cdbfae;font-size:14px}
+.back dt{color:#72665a}
+.back dd{margin:0;white-space:pre-wrap}
+.back .row:first-child button{background:#ffffffb8}
+.back .row:last-child>*{flex:1;text-align:center;padding:12px}
+.back .row:last-child a{color:white;background:var(--pine)}
+#tools{display:flex;gap:6px}
+#import{color:var(--pine);background:#e8eee7;font-size:14px;padding:9px 13px}
+#batch p{margin:12px 0}
+#preview{max-height:40vh;overflow:auto}
+#preview label{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:4px 0;overflow-wrap:anywhere}
+#preview select{width:120px;flex-shrink:0;padding:7px}
+#accept{width:100%;margin-top:12px}
+#accept:disabled{opacity:.45}
+@media(max-width:370px){.front{padding:10px;gap:8px}#tools button{padding:8px;font-size:13px}h2{font-size:17px}}
+@media(prefers-reduced-motion:reduce){.turn{transition:none}}
 </style>
 <main>
 <header><div><small>POCKET PLACES</small><h1>口袋好去处</h1><p id="count"></p></div>
@@ -100,29 +127,36 @@ label>*{font-size:16px}
 </g><path d="M113 9v14m-7-7h14M9 33v10m-5-5h10" stroke="#e9a43c"/></svg></header>
 <div class="search"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg><input type="search" id="search" placeholder="搜店名、街区或收藏理由" aria-label="搜索收藏"></div>
 <nav id="tabs"></nav><div id="groups"></div>
-<div class="row"><h2 id="heading"></h2><button id="add">＋ 收藏地点</button></div>
+<div class="row"><h2 id="heading"></h2><div id="tools"><button id="import">导入</button><button id="add">＋ 收藏地点</button></div></div>
 <div id="list"></div>
 <div id="blank"><p id="hint"></p><button id="demo">试试 3 个示例地点</button></div>
 </main>
+<dialog id="batch" aria-labelledby="batchTitle">
+<div class="row"><h2 id="batchTitle">导入 Google Maps 收藏</h2><button id="cancelBatch" aria-label="取消导入">✕</button></div>
+<p>从 Google Takeout 导出「已保存」并解压，选择地点清单 CSV。导入前可调整分类，默认标记为「想去」。</p>
+<input id="files" type="file" accept=".csv,text/csv" multiple aria-label="选择 CSV 清单">
+<p id="report" role="status"></p><div id="preview"></div>
+<button class="primary" id="accept" disabled>确认导入</button>
+</dialog>
 <dialog id="sheet"><form id="form">
 <div class="row"><h2 id="title"></h2><button type="button" id="close" aria-label="取消">✕</button></div>
 <label>Google Maps 分享内容<textarea id="link" rows="2" placeholder="粘贴链接或整段分享文字"></textarea></label>
 <p id="info"></p>
 <label>地点名称<input id="name" required placeholder="比如 街角咖啡"></label>
 <div class="row"><label style="flex:1">分类<select id="cat"></select></label><label style="flex:1">状态<select id="status"></select></label></div>
-<label>街区 / 城市<input id="area" placeholder="下次在附近时搜一搜"></label>
+<label>地址 / 街区 / 城市<input id="area" placeholder="下次在附近时搜一搜"></label>
 <label>为什么想来？<input id="note" placeholder="比如 窗边能看日落，适合约会"></label>
 <div class="row"><button id="remove" type="button">删除</button><button class="primary" id="save">存进口袋</button></div>
 </form></dialog>
 <script id="core">
 const categories=[
- ['🍜','餐馆','#ffe1cd',/餐|饭|面馆|火锅|寿司|烤|小吃|restaurant|ramen|pizza|sushi|bistro|burger|kitchen|tasca|noodle|brunch/i],
+ ['🍜','餐馆','#ffe1cd',/餐|饭|料理|拉面|火鍋|海鲜|marisqueira|churrascaria|restaurante|pizzaria|食堂|面馆|火锅|寿司|烤|小吃|restaurant|ramen|pizza|sushi|bistro|burger|kitchen|tasca|noodle|brunch/i],
  ['☕','咖啡','#f6e3c9',/咖啡|茶馆|café|cafe|coffee|espresso|roaster/i],
- ['🍰','甜点','#ffdfdf',/甜|烘焙|面包|蛋糕|冰淇淋|gelato|bakery|pastel|cake|patisserie/i],
- ['🌳','散步','#dcefd6',/公园|花园|海滩|步道|park|praia|garden|jardim|beach|miradouro/i],
- ['🎨','逛逛','#e6e2fc',/书店|博物|美术|商场|集市|museum|museu|market|gallery|loja/i],
+ ['🍰','甜点','#ffdfdf',/甜|烘焙|padaria|confeitaria|nata\b|面包|蛋糕|冰淇淋|gelato|bakery|pastel|cake|patisserie/i],
+ ['🌳','散步','#dcefd6',/散步|公园|花园|海滩|步道|park|praia|garden|jardim|beach|miradouro/i],
+ ['🎨','逛逛','#e6e2fc',/逛逛|书店|博物|livraria|mercado|美术|商场|集市|museum|museu|market|gallery|loja/i],
  ['📍','其他','#dceef6',/./]]
-function classify(name){return categories.findIndex(c=>c[3].test(name))<0?5:categories.findIndex(c=>c[3].test(name))}
+function classify(name){const i=categories.findIndex(c=>c[3].test(name));return i<0?5:i}
 function extract(raw){
  const token=raw.match(/https?:\/\/[^\s<>，。]+/i)?.[0]
  if(!token)return {url:'',name:''}
@@ -138,6 +172,47 @@ function extract(raw){
   const title=raw.replace(token,'').trim().split(/[\n·]/)[0].replace(/(?:on )?google maps.*$/i,'').trim()
   return {url,name:name||title}
  }catch{return {url:'',name:''}}
+}
+function csvRows(text){
+ const rows=[]
+ let row=[],field='',quoted=false
+ text=text.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n')
+ for(let i=0;i<text.length;i++){
+  const c=text[i]
+  if(c==='"'&&quoted&&text[i+1]==='"'){field+='"';i++}
+  else if(c==='"'&&(quoted||!field))quoted=!quoted
+  else if(!quoted&&(c===','||c==='\n')){
+   row.push(field.trim());field=''
+   if(c==='\n'){if(row.some(Boolean))rows.push(row);row=[]}
+  }else field+=c
+ }
+ if(quoted)throw Error('CSV 引号未闭合')
+ row.push(field.trim());if(row.some(Boolean))rows.push(row)
+ return rows
+}
+function importPlaces(text,collection,seen){
+ const rows=csvRows(text)
+ const normalize=s=>s.toLowerCase().replace(/[ _-]/g,'')
+ const urls=['url','itemcontenturl','链接','网址','link','地址链接','網址','連結']
+ const start=rows.findIndex(r=>r.some(h=>urls.includes(normalize(h))))
+ if(start<0)throw Error('找不到 URL 列，请选用 Google 已保存的地点清单 CSV。')
+ const columns=rows[start].map(normalize)
+ const added=[]
+ let duplicates=0,skipped=0
+ for(const r of rows.slice(start+1)){
+  const read=(...names)=>r[columns.findIndex(c=>names.includes(c))]||''
+  const {name:guess,url}=extract(read(...urls))
+  const name=read('title','name','标题','名称','標題','名稱','título','nome')||guess
+  if(!url||!name){skipped++;continue}
+  if(seen.has(url)){duplicates++;continue}
+  const area=read('address','地址','endereço','city','城市')
+  const note=read('note','notes','备注','笔记','備註','附注','nota','comment')
+  const tags=read('tags','标签','標籤','etiquetas')
+  const cat=[name,tags,collection,note].map(classify).find(c=>c!==5)??5
+  seen.add(url)
+  added.push({name,url,area,note,tags,collection,cat,stage:0,added:Date.now()})
+ }
+ return {added,duplicates,skipped}
 }
 </script>
 <script>
@@ -157,7 +232,7 @@ function filters(id,labels,current,choose){
 function render(){
  $('count').textContent=items.length?'已收藏 '+items.length+' 处 · '+items.filter(x=>x.stage===0).length+' 处想去':'把喜欢的地方，装进口袋。'
  const q=$('search').value.toLowerCase().trim()
- const matches=items.filter(x=>(stage<0||stage===x.stage)&&[x.name,x.area,x.note].join(' ').toLowerCase().includes(q))
+ const matches=items.filter(x=>(stage<0||stage===x.stage)&&[x.name,x.area,x.note,x.collection,x.tags].join(' ').toLowerCase().includes(q))
  filters('tabs',['全部',...states],stage,i=>stage=i)
  $('groups').replaceChildren(...categories.map(([icon,label,color],i)=>{
   const b=node('button','')
@@ -172,20 +247,51 @@ function render(){
  $('blank').hidden=!!rows.length
  $('demo').hidden=!!items.length
  $('hint').textContent=items.length?'没有匹配的地点，换个分类或关键词吧。':'点「＋ 收藏地点」，贴入 Google Maps 链接。'
- $('list').replaceChildren(...rows.map(x=>{
-  const card=node('article',''), icon=node('i',categories[x.cat][0]), edit=node('button',''), map=node('a','地图 ↗')
-  icon.style.setProperty('--tint',categories[x.cat][2])
-  const meta=node('p',''),badge=node('span',states[x.stage])
-  badge.dataset.stage=x.stage
-  meta.append(badge,x.area)
-  edit.append(node('strong',x.name),meta)
-  if(x.note)edit.append(node('p',x.note))
-  edit.onclick=()=>openSheet(x)
-  map.href=extract(x.url).url||'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(x.name+' '+x.area)
-  if(!navigator.userAgent.includes('Android')&&!window.webkit?.messageHandlers?.done){map.target='_blank';map.rel='noopener noreferrer'}
-  card.append(icon,edit,map)
-  return card
- }))
+ $('list').replaceChildren(...rows.map(placeCard))
+}
+function placeCard(x){
+ const card=node('article',''),turn=node('div',''),front=node('button',''),back=node('section','')
+ turn.className='turn';front.className='front';back.className='back'
+ const [emoji,category,tint]=categories[x.cat]
+ card.style.setProperty('--tint',tint)
+ const summary=node('div',''),meta=node('p',''),badge=node('span',states[x.stage])
+ badge.dataset.stage=x.stage
+ meta.append(badge,x.area)
+ summary.append(node('strong',x.name),meta)
+ if(x.note)summary.append(node('p',x.note))
+ front.append(node('i',emoji),summary,node('em','翻面 ↻'))
+ front.setAttribute('aria-label',x.name+'，翻面查看详情')
+ const top=node('div',''),close=node('button','↶ 翻回'),actions=node('div','')
+ top.className=actions.className='row'
+ top.append(node('small',emoji+' '+category+' · '+states[x.stage]),close)
+ back.append(top,node('strong',x.name))
+ const facts=node('dl','')
+ for(const [k,v] of [['位置',x.area||'尚未填写'],['收藏理由',x.note||'尚未填写'],['来源清单',x.collection],['标签',x.tags],['收录日期',x.added&&new Date(x.added).toLocaleDateString('zh-CN')]]){
+  if(v)facts.append(node('dt',k),node('dd',v))
+ }
+ const edit=node('button','编辑地点'),map=node('a','打开地图 ↗')
+ edit.onclick=()=>openSheet(x)
+ map.href=extract(x.url).url||'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(x.name+' '+x.area)
+ if(!navigator.userAgent.includes('Android')&&!window.webkit?.messageHandlers?.done){map.target='_blank';map.rel='noopener noreferrer'}
+ actions.append(edit,map)
+ back.append(facts,actions)
+ back.inert=true;back.setAttribute("aria-hidden","true")
+ function flip(open){
+  card.classList.toggle('flipped',open)
+  front.inert=open;back.inert=!open
+  const target=open?close:front
+  target.focus({preventScroll:true})
+  front.setAttribute('aria-hidden',String(open))
+  back.setAttribute('aria-hidden',String(!open))
+  const box=card.getBoundingClientRect()
+  if(box.bottom>innerHeight||box.top<0)card.scrollIntoView({block:'nearest'})
+ }
+ front.onclick=()=>flip(true)
+ close.onclick=()=>flip(false)
+ back.onclick=e=>{if(!e.target.closest('button,a')&&!window.getSelection()?.toString())flip(false)}
+ back.onkeydown=e=>{if(e.key==='Escape')flip(false)}
+ turn.append(front,back);card.append(turn)
+ return card
 }
 function parseLink(){
  const raw=$('link').value.trim(),place=extract(raw)
@@ -216,7 +322,7 @@ $('form').onsubmit=e=>{
  e.preventDefault()
  const name=$('name').value.trim(),url=extract($('link').value).url
  if(!name)return alert('请填写地点名称')
- const x={name,url,cat:$('cat').selectedIndex,stage:$('status').selectedIndex,area:$('area').value.trim(),note:$('note').value.trim()}
+ const x={...(editing||{added:Date.now()}),name,url,cat:$('cat').selectedIndex,stage:$('status').selectedIndex,area:$('area').value.trim(),note:$('note').value.trim()}
  if(url&&items.some(y=>y!==editing&&y.url===url))return alert('这个链接已经收藏过啦')
  if(commit([x,...items.filter(y=>y!==editing)]))$('sheet').close()
 }
@@ -230,8 +336,44 @@ $('search').oninput=render
 $('demo').onclick=()=>commit([['Manteigaria',2,2,'趁热吃蛋挞'],['Time Out Market',0,0,'周末约朋友一起吃'],['Jardim da Estrela',3,1,'带本书来晒太阳']].map(([name,cat,stage,note])=>({name,cat,stage,note:'示例 · '+note,url:'',area:'Lisboa'})))
 categories.forEach(c=>$('cat').add(new Option(c[1])))
 states.forEach(s=>$('status').add(new Option(s)))
+let pendingImport=[],revision=0
+$('import').onclick=()=>{
+ $('files').value='';$('preview').replaceChildren();$('accept').disabled=true
+ $('report').textContent='只在本机处理。相同链接会跳过，已有收藏保持原样。'
+ $('batch').showModal()
+}
+$('cancelBatch').onclick=()=>$('batch').close()
+$('batch').onclose=()=>{revision++;pendingImport=[];nextShare()}
+$('files').onchange=async()=>{
+ const current=++revision,seen=new Set(items.map(x=>x.url)),pending=[]
+ let duplicates=0,skipped=0
+ $('accept').disabled=true;$('preview').replaceChildren()
+ $('report').textContent='正在读取清单…'
+ try{
+  for(const file of $('files').files){
+   if(file.size>5*1024*1024)throw Error('请将文件拆分到每份 5 MB 以内。')
+   const result=importPlaces(await file.text(),file.name.replace(/\.csv$/i,''),seen)
+   pending.push(...result.added);duplicates+=result.duplicates;skipped+=result.skipped
+  }
+  if(current!==revision)return
+  pendingImport=pending
+  $('report').textContent='新增 '+pending.length+' 处 · 重复 '+duplicates+' 处 · 无法识别 '+skipped+' 条'
+  for(const x of pending){
+   const line=node('label',''),select=node('select','')
+   categories.forEach(c=>select.add(new Option(c[0]+' '+c[1])))
+   select.selectedIndex=x.cat
+   select.onchange=()=>x.cat=select.selectedIndex
+   line.append(node('strong',x.name),select)
+   $('preview').append(line)
+  }
+  $('accept').disabled=!pending.length
+ }catch(e){if(current===revision)$('report').textContent=e.message}
+}
+$('accept').onclick=()=>{
+ if(pendingImport.length&&commit([...pendingImport,...items]))$('batch').close()
+}
 function nextShare(){
- if(!$('sheet').open&&inbox.length){active=inbox.shift();openSheet(null,active.text)}
+ if(!$('batch').open&&!$('sheet').open&&inbox.length){active=inbox.shift();openSheet(null,active.text)}
 }
 window.receive=(id,text)=>{
  if(active?.id!==id&&!inbox.some(x=>x.id===id))inbox.push({id,text})
