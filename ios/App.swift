@@ -2,13 +2,23 @@ import UIKit
 import WebKit
 
 @main
-final class App: UIResponder, UIApplicationDelegate, WKNavigationDelegate, WKScriptMessageHandler, WKUIDelegate {
+final class App: UIResponder, UIApplicationDelegate {
+    func application(_ application: UIApplication, configurationForConnecting session: UISceneSession,
+                     options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        let config = UISceneConfiguration(name: nil, sessionRole: session.role)
+        config.delegateClass = PocketScene.self
+        return config
+    }
+}
+
+final class PocketScene: UIResponder, UIWindowSceneDelegate, WKNavigationDelegate, WKScriptMessageHandler, WKUIDelegate {
     var window: UIWindow?
     let web = WKWebView()
     let dir = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.com.comexcyc.pocketplaces")
     var ready = false
 
-    func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
+        guard let scene = scene as? UIWindowScene else { return }
         let root = UIViewController()
         root.view.backgroundColor = .white
         web.navigationDelegate = self
@@ -24,14 +34,13 @@ final class App: UIResponder, UIApplicationDelegate, WKNavigationDelegate, WKScr
         web.translatesAutoresizingMaskIntoConstraints = false
         let guide = root.view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([web.topAnchor.constraint(equalTo: guide.topAnchor), web.bottomAnchor.constraint(equalTo: guide.bottomAnchor), web.leadingAnchor.constraint(equalTo: guide.leadingAnchor), web.trailingAnchor.constraint(equalTo: guide.trailingAnchor)])
-        window = UIWindow(frame: UIScreen.main.bounds)
+        window = UIWindow(windowScene: scene)
         window?.rootViewController = root
         window?.makeKeyAndVisible()
         let url = Bundle.main.url(forResource: "index", withExtension: "html")!
         web.loadFileURL(url, allowingReadAccessTo: url)
-        return true
     }
-    func applicationDidBecomeActive(_ application: UIApplication) { drain() }
+    func sceneDidBecomeActive(_ scene: UIScene) { drain() }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         ready = true
         drain()
