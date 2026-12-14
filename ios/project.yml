@@ -12,10 +12,11 @@ targets:
   PocketPlaces:
     type: application
     platform: iOS
-    sources: [App.swift, ../web/index.html]
+    sources: [App.swift, ../web/index.html, Assets.xcassets]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.comexcyc.pocketplaces
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: 口袋好去处
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
