@@ -30,3 +30,34 @@ test('CSV fallback categories and invalid input',()=>{
  assert.equal(rows.skipped,1)
  assert.throws(()=>importPlaces('Title,Note\nRio,foo','',new Set()))
 })
+const {guideFor,searchLinks}=new Function(scripts[0][1]+';return {guideFor,searchLinks}')()
+test('sample notes are not used for a different branch or custom place',()=>{
+ const x={name:'Manteigaria',area:'Lisboa',note:'示例 · 趁热吃蛋挞',url:''}
+ assert.equal(guideFor(x).reviews.length,2)
+ assert.equal(guideFor({...x,url:short}),null)
+ assert.equal(guideFor({...x,note:'my place'}),null)
+ assert.equal(guideFor({...x,area:'Porto'}),null)
+})
+test('review query includes area and month filter but excludes notes',()=>{
+ const [link]=searchLinks({name:'A & B',area:'Lisboa',note:'private'})
+ const params=new URL(link).searchParams
+ assert.equal(params.get('tbs'),'qdr:m')
+ assert.equal(params.get('q'),'A & B Lisboa reviews 评价')
+})
+test('online search uses freshness only on review results',async()=>{
+ const {search}=await import('../server.mjs')
+ for(const recent of [true,false]){
+  const result=await search('Cafe',recent,'fixture',async url=>{
+   assert.equal(url.searchParams.get('freshness'),recent?'pm':null)
+   return Response.json({web:{results:[{title:'One',description:'Text',url:'https://example.com'},{title:'Other',description:'Text',url:'javascript:1'}]}})
+  })
+  assert.equal(result.length,1)
+ }
+})
+test('encyclopedia results must match the name instead of just the area',()=>{
+ const {titleMatch}=new Function(scripts[0][1]+';return {titleMatch}')()
+ assert.equal(titleMatch('Jardim da Estrela','Jardim Zoológico de Lisboa'),false)
+ assert.equal(titleMatch('Jardim da Estrela','Jardim da Estrela (Lisboa)'),true)
+ assert.equal(titleMatch('Cafe Rio','Café Rio'),true)
+ assert.equal(titleMatch('Rio','Riomar'),false)
+})

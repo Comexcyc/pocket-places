@@ -88,6 +88,25 @@ article{perspective:1200px;margin:13px 0}
 #accept:disabled{opacity:.45}
 @media(max-width:370px){.front{padding:10px;gap:8px}#tools button{padding:8px;font-size:13px}h2{font-size:17px}}
 @media(prefers-reduced-motion:reduce){.turn{transition:none}}
+article.flipped{scroll-margin:12px}
+.flipped .back{padding:18px;cursor:default;background:linear-gradient(165deg,var(--tint),#fffcf6 240px,#fffdf9);box-shadow:0 12px 30px -12px #65422640,0 2px 4px #4e391310}
+.back strong{font-size:clamp(23px,5vw,29px);line-height:1.26;margin:10px 0 6px}
+.guide{cursor:text}
+.guide h3,.back>h3{margin:21px 0 8px;display:flex;align-items:center;gap:8px;font-size:16px}
+.guide h3:before,.back>h3:before{content:'';height:15px;width:4px;border-radius:4px;background:#d78c59}
+.guide p{color:#494539;font-size:15px;line-height:1.72}
+.guide>p:first-child{font-size:14px;color:#685949}
+.guide blockquote{margin:9px 0;padding:13px 15px;border-radius:16px;background:#fff;border:1px solid #efe8dc;box-shadow:0 3px 8px #52360f08}
+.guide time{color:#91613d;font-size:12px;font-weight:650}
+.guide a{background:none;border:none;padding:5px 0;white-space:normal;display:inline-block;color:#246352;text-decoration:underline;text-underline-offset:3px;box-shadow:none}
+.guide .sources{display:flex;gap:2px 15px;flex-wrap:wrap}
+.guide .sources p,.guide [role=status]{width:100%;font-size:12px;color:#776d60}
+.guide .lookup{width:100%;padding:13px;margin:17px 0 3px;font-size:15px}
+.guide .lookup:disabled{opacity:.6}
+.back .row:last-child{gap:9px}
+.back .row:last-child>*{padding:13px 6px}
+.back dl{margin-bottom:16px}
+@media(min-width:640px){.flipped .back{padding:26px 30px}.guide p{font-size:16px}}
 </style>
 <main>
 <header><div><small>POCKET PLACES</small><h1>口袋好去处</h1><p id="count"></p></div>
@@ -214,6 +233,48 @@ function importPlaces(text,collection,seen){
  }
  return {added,duplicates,skipped}
 }
+const guides={
+ 'Manteigaria':{
+  branch:'Chiado 店 · Rua do Loreto 2',
+  intro:'这家葡式蛋挞店就在卡蒙斯广场旁。隔着玻璃能看见师傅制作蛋挞，适合站在柜台边吃一只热的，再配一杯浓缩咖啡。',
+  reviews:[
+   ['2026 年 12 月','有顾客提到，店里一批接一批地出炉，工作人员招呼客人很快，也很友好。'],
+   ['2026 年 10 月','另一位顾客喜欢层层酥脆的挞皮，觉得和带焦糖香的柔滑蛋奶馅很搭。']
+  ],
+  sources:[['Tabi · Google 评价','https://tabi.place/place/2N6IfXZliMDlS56yzygW']]
+ },
+ 'Time Out Market':{
+  branch:'Mercado da Ribeira · Avenida 24 de Julho',
+  intro:'里贝拉市场里的美食大厅把多家餐厅聚在一起，大家可以各自点菜，再到公共长桌会合。',
+  reviews:[
+   ['2026 年 11 月','有游客在旅程最后一天到访，尝了蒜香章鱼和虾沙拉，觉得值得专程来一趟。'],
+   ['2026 年 10 月 · 探店文章','探店作者喜欢坐在离厨师很近的地方吃饭，也提醒这里热闹而嘈杂，安静聊天可以另选一处。']
+  ],
+  sources:[['Tripadvisor','https://www.tripadvisor.com/Attraction_Review-g189158-d3214902-Reviews-Time_Out_Market_Lisboa-Lisbon_Lisbon_District_Central_Portugal.html'],['The Discoveries Of','https://www.thediscoveriesof.com/time-out-market-lisbon/']]
+ },
+ 'Jardim da Estrela':{
+  branch:'Praça da Estrela · Lisboa',
+  intro:'花园里有池塘、雕塑和大片树荫。可以绕着小径散步，也可以在草坪上野餐，带小朋友去游乐区。',
+  reviews:[
+   ['2026 年 8 月','一位访客特别喜欢园里的雕塑和安静的阅读角落，还提到书亭有书可以借阅或交换。'],
+   ['2025 年 11 月','另一位访客推荐亲子游，喜欢宽敞的草地和池塘附近能看见的水鸟。']
+  ],
+  sources:[['Wanderlog · Google 评价','https://wanderlog.com/pt/place/details/50960/jardim-da-estrela']]
+ }
+}
+function titleMatch(name,title){
+ const normalize=value=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim()
+ const n=normalize(name),t=normalize(title)
+ return !!n&&(n===t||t.startsWith(n+' ')||t.endsWith(' '+n))
+}
+function guideFor(x){
+ return x.area==='Lisboa'&&!x.url&&x.note?.startsWith('示例 · ')&&Object.hasOwn(guides,x.name)?guides[x.name]:null
+}
+function searchLinks(x,branch=''){
+ const query=[x.name,x.area,branch].filter(Boolean).join(' ')
+ return ['https://www.google.com/search?'+new URLSearchParams({q:query+' reviews 评价',tbs:'qdr:m'}),
+         'https://www.google.com/search?'+new URLSearchParams({q:query+' 介绍 官网'})]
+}
 </script>
 <script>
 const $=id=>document.getElementById(id)
@@ -249,6 +310,84 @@ function render(){
  $('hint').textContent=items.length?'没有匹配的地点，换个分类或关键词吧。':'点「＋ 收藏地点」，贴入 Google Maps 链接。'
  $('list').replaceChildren(...rows.map(placeCard))
 }
+function external(label,url){
+ const a=node('a',label+' ↗')
+ a.href=url
+ a.rel='noopener noreferrer'
+ if(!navigator.userAgent.includes('Android')&&!window.webkit?.messageHandlers?.done)a.target='_blank'
+ return a
+}
+function details(x){
+ const box=node('div',''),guide=guideFor(x)
+ box.className='guide'
+ if(guide){
+  box.append(node('p',guide.branch),node('h3','地点简介'),node('p',guide.intro),node('h3','网上评价摘记'))
+  for(const [date,body] of guide.reviews){
+   const review=node('blockquote','')
+   review.append(node('time',date),node('p',body))
+   box.append(review)
+  }
+  const sources=node('div','')
+  sources.className='sources'
+  sources.append(node('p','2026 年 12 月 14 日整理 · 中文摘要'))
+  for(const [label,url] of guide.sources)sources.append(external(label,url))
+  box.append(sources)
+ }
+ const fullSearch=!!document.querySelector('meta[name=place-search]')
+ const lookup=node('button',fullSearch?'联网查介绍和评价':'查找百科介绍'),status=node('p',''),results=node('div','')
+ lookup.className='lookup'
+ status.setAttribute('role','status')
+ status.textContent=fullSearch?'仅向搜索服务发送地点名和位置。':'百科查介绍，评价链接打开 Google 搜索。'
+ const links=node('div',''),[recent,about]=searchLinks(x,guide?.branch)
+ links.className='sources'
+ links.append(external('近一个月的评价网页',recent),external('搜索地点介绍',about))
+ box.append(lookup,status,results,links)
+ lookup.onclick=async()=>{
+  lookup.disabled=true
+  status.textContent='正在查找相关网页…'
+  results.replaceChildren()
+  const controller=new AbortController()
+  const timer=setTimeout(()=>controller.abort(),11000)
+  try{
+   const query=[x.name,x.area,guide?.branch].filter(Boolean).join(' ')
+   let found=false
+   if(fullSearch){
+    try{
+     const response=await fetch('/api/places',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query}),signal:controller.signal})
+     if(response.ok){
+      const data=await response.json()
+      for(const [key,title] of [['about','地点介绍'],['recent','近 31 天的评价相关网页']]){
+       const rows=data[key]?.filter(r=>/^https:\/\//.test(r.url)&&r.description)||[]
+       if(rows.length)results.append(node('h3',title))
+       for(const entry of rows){
+        const item=node('blockquote','')
+        item.append(external(entry.title,entry.url),node('p',entry.description))
+        results.append(item);found=true
+       }
+      }
+      if(found)status.textContent='Brave Search · '+new Date().toLocaleDateString('zh-CN')+' 查询。按网页日期筛选，评论可能更早，请核对分店。'
+     }
+    }catch{}
+   }
+   if(!found){
+    const params=new URLSearchParams({action:'query',format:'json',origin:'*',generator:'search',gsrsearch:'intitle:"'+x.name.replaceAll('"','')+'"',gsrlimit:5,prop:'extracts|info',exintro:1,explaintext:1,exchars:380,inprop:'url',redirects:1})
+    const lang=/[\u3400-\u9fff]/.test(x.name)?'zh':/lisboa|lisbon|porto|portugal/i.test(x.area)?'pt':'en'
+    const response=await fetch('https://'+lang+'.wikipedia.org/w/api.php?'+params,{signal:controller.signal,credentials:'omit'})
+    if(!response.ok)throw Error()
+    const pages=Object.values((await response.json()).query?.pages||{}).filter(p=>p.extract&&p.fullurl?.startsWith('https://')&&titleMatch(x.name,p.title)).slice(0,2)
+    if(pages.length)results.append(node('h3','可能相关的百科介绍'))
+    for(const page of pages){
+     const item=node('blockquote','')
+     item.append(external(page.title,page.fullurl),node('p',page.extract),external('Wikipedia 贡献者 · CC BY-SA 4.0','https://creativecommons.org/licenses/by-sa/4.0/'))
+     results.append(item)
+    }
+    status.textContent=(pages.length?'请核对是否为同一地点。':'没有找到匹配的介绍。')+'可通过下方链接查找近期评价。'
+   }
+  }catch{status.textContent='暂时无法载入在线资料，可重试或打开下方搜索链接。'}
+  finally{clearTimeout(timer);lookup.disabled=false;lookup.textContent='重新查询'}
+ }
+ return box
+}
 function placeCard(x){
  const card=node('article',''),turn=node('div',''),front=node('button',''),back=node('section','')
  turn.className='turn';front.className='front';back.className='back'
@@ -271,10 +410,11 @@ function placeCard(x){
  }
  const edit=node('button','编辑地点'),map=node('a','打开地图 ↗')
  edit.onclick=()=>openSheet(x)
- map.href=extract(x.url).url||'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(x.name+' '+x.area)
+ map.href=extract(x.url).url||'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent([x.name,x.area,guideFor(x)?.branch].filter(Boolean).join(' '))
  if(!navigator.userAgent.includes('Android')&&!window.webkit?.messageHandlers?.done){map.target='_blank';map.rel='noopener noreferrer'}
  actions.append(edit,map)
- back.append(facts,actions)
+ const myInfo=node('h3','我的收藏')
+ back.append(details(x),myInfo,facts,actions)
  back.inert=true;back.setAttribute("aria-hidden","true")
  function flip(open){
   card.classList.toggle('flipped',open)
@@ -284,11 +424,11 @@ function placeCard(x){
   front.setAttribute('aria-hidden',String(open))
   back.setAttribute('aria-hidden',String(!open))
   const box=card.getBoundingClientRect()
-  if(box.bottom>innerHeight||box.top<0)card.scrollIntoView({block:'nearest'})
+  if(box.bottom>innerHeight||box.top<0)card.scrollIntoView({block:open?'start':'nearest'})
  }
  front.onclick=()=>flip(true)
  close.onclick=()=>flip(false)
- back.onclick=e=>{if(!e.target.closest('button,a')&&!window.getSelection()?.toString())flip(false)}
+ back.onclick=e=>{if(!e.target.closest('button,a,.guide,dl')&&!window.getSelection()?.toString())flip(false)}
  back.onkeydown=e=>{if(e.key==='Escape')flip(false)}
  turn.append(front,back);card.append(turn)
  return card
