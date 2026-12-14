@@ -13,6 +13,12 @@ final class App: UIResponder, UIApplicationDelegate, WKNavigationDelegate, WKScr
         root.view.backgroundColor = .white
         web.navigationDelegate = self
         web.uiDelegate = self
+        let language = Locale.preferredLanguages.first ?? "en"
+        if let data = try? JSONEncoder().encode(language), let serialized = String(data: data, encoding: .utf8) {
+            let script = WKUserScript(source: "window.deviceLanguage = " + serialized,
+                                      injectionTime: .atDocumentStart, forMainFrameOnly: true)
+            web.configuration.userContentController.addUserScript(script)
+        }
         web.configuration.userContentController.add(self, name: "done")
         root.view.addSubview(web)
         web.translatesAutoresizingMaskIntoConstraints = false

@@ -38,6 +38,11 @@ public class MainActivity extends Activity {
         });
         setContentView(view);
         view.getSettings().setJavaScriptEnabled(true);
+        view.addJavascriptInterface(new Object() {
+            @JavascriptInterface public String language() {
+                return getResources().getConfiguration().getLocales().get(0).toLanguageTag();
+            }
+        }, "DeviceLocale");
         view.getSettings().setDomStorageEnabled(true);
         view.getSettings().setAllowFileAccess(false);
         view.setWebChromeClient(new WebChromeClient() {
