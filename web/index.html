@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>口袋好去处 · Pocket Places</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#fffaf0;color:#41392f;font:16px/1.5 system-ui,sans-serif}
+main,dialog{max-width:620px;margin:auto;padding:22px}
+header,.row,nav,article{display:flex;align-items:center;gap:10px}
+header{justify-content:space-between;margin:9px 0 22px}
+h1,h2,p{margin:0}h1{font-size:29px;letter-spacing:1px}h2{font-size:20px}
+small,p{color:#806e60;font-size:14px}small{font-weight:750;color:#ae5239;letter-spacing:2px}
+svg{width:29%;max-width:130px}
+input,textarea,select,button,a{font:inherit;color:inherit;border:0;border-radius:16px;padding:12px;background:white}
+input,textarea,select{width:100%;border:1px solid #ecdfcf;display:block;margin:4px 0;resize:vertical}
+button,a{cursor:pointer;white-space:nowrap;font-weight:650;text-decoration:none}
+button:active{transform:scale(.97)}
+nav{overflow:auto;padding:16px 0;scrollbar-width:none;gap:7px}
+nav button{font-size:14px;padding:9px 13px;background:#f4ecdf}
+[aria-pressed=true],.primary{background:#374f42;color:white}
+#groups{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:25px}
+#groups button{padding:10px 0;border-radius:20px;color:#41392f;border:2px solid transparent;font-size:14px}
+#groups [aria-pressed=true]{border-color:#374f42;box-shadow:0 3px #374f42}
+i{font-style:normal;font-size:28px;display:block}
+b{font-size:12px;margin-left:5px;opacity:.72}
+.row{justify-content:space-between}
+article{background:white;border:1px solid #f1e6d7;border-radius:22px;padding:13px;margin:12px 0;box-shadow:0 3px #f4ebde}
+article i{padding:10px;border-radius:17px}
+article button{flex:1;text-align:left;white-space:normal;overflow-wrap:anywhere;padding:0}
+article a{background:#f4f4e9;color:#375a47;font-size:14px}
+#add{background:#ffad87;color:#412d26;padding:10px 16px}
+dialog{border:none;background:#fffaf0;color:inherit;width:96%;border-radius:26px;max-height:93vh}
+dialog::backdrop{background:#30271e66}
+label{display:block;font-size:14px;margin:12px 0}
+label>*{font-size:16px}
+#save{flex:1}#remove{color:#a03928}
+#blank{text-align:center;padding:26px 0}
+#demo{background:#f7e9d8;margin-top:16px}
+[hidden]{display:none!important}
+@media(max-width:370px){main{padding:13px}h1{font-size:24px}article{gap:7px;padding:10px}}
+</style>
+<main>
+<header><div><small>POCKET PLACES</small><h1>口袋好去处</h1><p id="count"></p></div>
+<svg viewBox="0 0 134 108" fill="none" stroke="#573f31" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+<ellipse cx="70" cy="99" rx="47" ry="5" stroke="none" fill="#edddc5"/>
+<g transform="rotate(-8 64 54)">
+<path d="M28 52Q23 34 36 23Q25 2 47 7Q56 8 56 18Q69 15 79 19Q91 -1 102 15Q106 24 97 30Q106 40 102 57L95 73H33Z" fill="#f3bf80"/>
+<path d="M50 35v4m29-4v4m-19 2q4 8 9 0"/>
+<path d="M39 44h5m41 0h5" stroke="#ee856c" stroke-width="6"/>
+<path d="M19 48H111L106 82Q65 117 24 82Z" fill="#9fc9a1"/>
+<path d="M25 57H105" stroke="#fff9db" stroke-dasharray="4 6"/>
+<rect x="34" y="46" width="17" height="14" rx="7" fill="#f3bf80"/><rect x="80" y="46" width="17" height="14" rx="7" fill="#f3bf80"/>
+<path d="M65 85Q42 69 57 66Q62 65 65 70Q73 60 78 70Q80 76 65 85" fill="#ff987b"/>
+</g><path d="M113 9v14m-7-7h14M9 33v10m-5-5h10" stroke="#e9a43c"/></svg></header>
+<input type="search" id="search" placeholder="搜店名、街区或收藏理由" aria-label="搜索收藏">
+<nav id="tabs"></nav><div id="groups"></div>
+<div class="row"><h2 id="heading"></h2><button id="add">＋ 收藏地点</button></div>
+<div id="list"></div>
+<div id="blank"><p id="hint"></p><button id="demo">试试 3 个示例地点</button></div>
+</main>
+<dialog id="sheet"><form id="form">
+<div class="row"><h2 id="title"></h2><button type="button" id="close" aria-label="取消">✕</button></div>
+<label>Google Maps 分享内容<textarea id="link" rows="2" placeholder="粘贴链接或整段分享文字"></textarea></label>
+<p id="info"></p>
+<label>地点名称<input id="name" required placeholder="比如 街角咖啡"></label>
+<div class="row"><label style="flex:1">分类<select id="cat"></select></label><label style="flex:1">状态<select id="status"></select></label></div>
+<label>街区 / 城市<input id="area" placeholder="下次在附近时搜一搜"></label>
+<label>为什么想来？<input id="note" placeholder="比如 窗边能看日落，适合约会"></label>
+<div class="row"><button id="remove" type="button">删除</button><button class="primary" id="save">存进口袋</button></div>
+</form></dialog>
+<script id="core">
+const categories=[
+ ['🍜','餐馆','#ffe1cd',/餐|饭|面馆|火锅|寿司|烤|小吃|restaurant|ramen|pizza|sushi|bistro|burger|kitchen|tasca|noodle|brunch/i],
+ ['☕','咖啡','#f6e3c9',/咖啡|茶馆|café|cafe|coffee|espresso|roaster/i],
+ ['🍰','甜点','#ffdfdf',/甜|烘焙|面包|蛋糕|冰淇淋|gelato|bakery|pastel|cake|patisserie/i],
+ ['🌳','散步','#dcefd6',/公园|花园|海滩|步道|park|praia|garden|jardim|beach|miradouro/i],
+ ['🎨','逛逛','#e6e2fc',/书店|博物|美术|商场|集市|museum|museu|market|gallery|loja/i],
+ ['📍','其他','#dceef6',/./]]
+function classify(name){return categories.findIndex(c=>c[3].test(name))<0?5:categories.findIndex(c=>c[3].test(name))}
+function extract(raw){
+ const token=raw.match(/https?:\/\/[^\s<>，。]+/i)?.[0]
+ if(!token)return {url:'',name:''}
+ const url=token.replace(/[.,;!）】]+$/,'')
+ try{
+  const u=new URL(url), h=u.hostname
+  const valid=h==='maps.app.goo.gl'||(h==='goo.gl'&&u.pathname.startsWith('/maps/'))||
+    (/^(?:(?:www|maps)\.)?google\.(?:com|[a-z]{2}|co\.[a-z]{2}|com\.[a-z]{2})$/.test(h)&&(h.startsWith('maps.')||/^\/maps(\/|$)/.test(u.pathname)))
+  if(!valid||u.username||u.password)return {url:'',name:''}
+  const path=u.pathname.match(/\/maps\/(?:place|search)\/([^/]+)/)?.[1]
+  let name=path?decodeURIComponent(path.replace(/\+/g,' ')):u.searchParams.get('query')||u.searchParams.get('q')||''
+  if(/^(@|[-+]?\d+\.\d+,|place_id:)/.test(name))name=''
+  const title=raw.replace(token,'').trim().split(/[\n·]/)[0].replace(/(?:on )?google maps.*$/i,'').trim()
+  return {url,name:name||title}
+ }catch{return {url:'',name:''}}
+}
+</script>
+<script>
+const $=id=>document.getElementById(id)
+const states=['想去','去过','想再去']
+let items=[],group=-1,stage=-1,editing=null,auto=true,inbox=[],active=null
+const key='pocket.v1'
+function node(tag,text){const el=document.createElement(tag);el.textContent=text;return el}
+function filters(id,labels,current,choose){
+ $(id).replaceChildren(...labels.map((label,i)=>{
+  const el=node('button',label)
+  el.setAttribute('aria-pressed',current===i-1)
+  el.onclick=()=>{choose(i-1);render()}
+  return el
+ }))
+}
+function render(){
+ $('count').textContent=items.length?'已收藏 '+items.length+' 处 · '+items.filter(x=>x.stage===0).length+' 处想去':'把喜欢的地方，装进口袋。'
+ const q=$('search').value.toLowerCase().trim()
+ const matches=items.filter(x=>(stage<0||stage===x.stage)&&[x.name,x.area,x.note].join(' ').toLowerCase().includes(q))
+ filters('tabs',['全部',...states],stage,i=>stage=i)
+ $('groups').replaceChildren(...categories.map(([icon,label,color],i)=>{
+  const b=node('button','')
+  b.style.background=color
+  b.append(node('i',icon),label,node('b',matches.filter(x=>x.cat===i).length))
+  b.setAttribute('aria-pressed',group===i)
+  b.onclick=()=>{group=group===i?-1:i;render()}
+  return b
+ }))
+ const rows=matches.filter(x=>group<0||x.cat===group)
+ $('heading').textContent=(group<0?'我的收藏':categories[group][1])+' · '+rows.length
+ $('blank').hidden=!!rows.length
+ $('demo').hidden=!!items.length
+ $('hint').textContent=items.length?'没有匹配的地点，换个分类或关键词吧。':'点「＋ 收藏地点」，贴入 Google Maps 链接。'
+ $('list').replaceChildren(...rows.map(x=>{
+  const card=node('article',''), icon=node('i',categories[x.cat][0]), edit=node('button',''), map=node('a','地图 ↗')
+  icon.style.background=categories[x.cat][2]
+  edit.append(node('strong',x.name),node('p',[states[x.stage],x.area].filter(Boolean).join(' · ')))
+  if(x.note)edit.append(node('p',x.note))
+  edit.onclick=()=>openSheet(x)
+  map.href=extract(x.url).url||'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(x.name+' '+x.area)
+  if(!navigator.userAgent.includes('Android')&&!window.webkit?.messageHandlers?.done){map.target='_blank';map.rel='noopener noreferrer'}
+  card.append(icon,edit,map)
+  return card
+ }))
+}
+function parseLink(){
+ const raw=$('link').value.trim(),place=extract(raw)
+ $('link').setCustomValidity(raw&&!place.url?'请输入 Google Maps 地点链接':'')
+ if(!editing||place.name)$('name').value=place.name
+ if(auto)$('cat').selectedIndex=classify($('name').value)
+ $('info').textContent=raw&&!place.url?'未识别地图链接，可以清空后手动填写。':place.url&&!place.name?'链接里没有店名，请补一下名称。':'可以手动调整分类。'
+}
+function openSheet(x=null,raw=''){
+ editing=x;auto=!x
+ $('title').textContent=x?'编辑地点':'收藏新地点'
+ $('remove').hidden=!x
+ for(const field of ['name','area','note'])$(field).value=x?.[field]||''
+ $('link').value=x?.url||raw
+ $('link').setCustomValidity('')
+ $('cat').selectedIndex=x?.cat??5
+ $('status').selectedIndex=x?.stage??0
+ $('info').textContent=x?'修改后点「存进口袋」保存。':'也可以直接输入名称。'
+ if(raw)parseLink()
+ $('sheet').showModal()
+}
+function commit(next){
+ try{localStorage.setItem(key,JSON.stringify(next))}
+ catch{alert('无法写入本机存储，请检查可用空间。');return false}
+ items=next;group=stage=-1;$('search').value='';render();return true
+}
+$('form').onsubmit=e=>{
+ e.preventDefault()
+ const name=$('name').value.trim(),url=extract($('link').value).url
+ if(!name)return alert('请填写地点名称')
+ const x={name,url,cat:$('cat').selectedIndex,stage:$('status').selectedIndex,area:$('area').value.trim(),note:$('note').value.trim()}
+ if(url&&items.some(y=>y!==editing&&y.url===url))return alert('这个链接已经收藏过啦')
+ if(commit([x,...items.filter(y=>y!==editing)]))$('sheet').close()
+}
+$('remove').onclick=()=>{if(confirm('删除这个地点？')&&commit(items.filter(x=>x!==editing)))$('sheet').close()}
+$('close').onclick=()=>$('sheet').close()
+$('add').onclick=()=>openSheet()
+$('link').oninput=parseLink
+$('name').oninput=()=>{if(auto)$('cat').selectedIndex=classify($('name').value)}
+$('cat').onchange=()=>auto=false
+$('search').oninput=render
+$('demo').onclick=()=>commit([['Manteigaria',2,2,'趁热吃蛋挞'],['Time Out Market',0,0,'周末约朋友一起吃'],['Jardim da Estrela',3,1,'带本书来晒太阳']].map(([name,cat,stage,note])=>({name,cat,stage,note:'示例 · '+note,url:'',area:'Lisboa'})))
+categories.forEach(c=>$('cat').add(new Option(c[1])))
+states.forEach(s=>$('status').add(new Option(s)))
+function nextShare(){
+ if(!$('sheet').open&&inbox.length){active=inbox.shift();openSheet(null,active.text)}
+}
+window.receive=(id,text)=>{
+ if(active?.id!==id&&!inbox.some(x=>x.id===id))inbox.push({id,text})
+ nextShare()
+}
+$('sheet').onclose=()=>{
+ if(active)window.webkit?.messageHandlers?.done?.postMessage(active.id)
+ active=null;nextShare()
+}
+try{items=JSON.parse(localStorage.getItem(key)||'[]');render()}catch{alert('无法读取收藏，请检查本机存储。')}
+</script>
+</html>

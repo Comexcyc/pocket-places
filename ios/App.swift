@@ -1,0 +1,61 @@
+import UIKit
+import WebKit
+
+@main
+final class App: UIResponder, UIApplicationDelegate, WKNavigationDelegate, WKScriptMessageHandler, WKUIDelegate {
+    var window: UIWindow?
+    let web = WKWebView()
+    let dir = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.com.comexcyc.pocketplaces")
+    var ready = false
+
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        let root = UIViewController()
+        root.view.backgroundColor = .white
+        web.navigationDelegate = self
+        web.uiDelegate = self
+        web.configuration.userContentController.add(self, name: "done")
+        root.view.addSubview(web)
+        web.translatesAutoresizingMaskIntoConstraints = false
+        let guide = root.view.safeAreaLayoutGuide
+        NSLayoutConstraint.activate([web.topAnchor.constraint(equalTo: guide.topAnchor), web.bottomAnchor.constraint(equalTo: guide.bottomAnchor), web.leadingAnchor.constraint(equalTo: guide.leadingAnchor), web.trailingAnchor.constraint(equalTo: guide.trailingAnchor)])
+        window = UIWindow(frame: UIScreen.main.bounds)
+        window?.rootViewController = root
+        window?.makeKeyAndVisible()
+        let url = Bundle.main.url(forResource: "index", withExtension: "html")!
+        web.loadFileURL(url, allowingReadAccessTo: url)
+        return true
+    }
+    func applicationDidBecomeActive(_ application: UIApplication) { drain() }
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        ready = true
+        drain()
+    }
+    func drain() {
+        guard ready, let dir, let files = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else { return }
+        for file in files where file.pathExtension == "share" {
+            if let text = try? String(contentsOf: file, encoding: .utf8) {
+                web.callAsyncJavaScript("window.receive(id,text)", arguments: ["id":file.lastPathComponent,"text":text], in: nil, in: .page, completionHandler: nil)
+            }
+        }
+    }
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard let dir, let id = message.body as? String, id.hasSuffix(".share"), UUID(uuidString: String(id.dropLast(6))) != nil else { return }
+        try? FileManager.default.removeItem(at: dir.appendingPathComponent(id))
+    }
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        guard let url = action.request.url, !url.isFileURL else { decisionHandler(.allow); return }
+        decisionHandler(.cancel)
+        if ["https","http"].contains(url.scheme ?? "") { UIApplication.shared.open(url) }
+    }
+    func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
+        let box = UIAlertController(title: message, message: nil, preferredStyle: .alert)
+        box.addAction(UIAlertAction(title: "取消", style: .cancel) { _ in completionHandler(false) })
+        box.addAction(UIAlertAction(title: "删除", style: .destructive) { _ in completionHandler(true) })
+        window?.rootViewController?.present(box, animated: true)
+    }
+    func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
+        let box = UIAlertController(title: message, message: nil, preferredStyle: .alert)
+        box.addAction(UIAlertAction(title: "知道了", style: .default) { _ in completionHandler() })
+        window?.rootViewController?.present(box, animated: true)
+    }
+}
