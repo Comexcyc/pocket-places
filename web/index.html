@@ -124,10 +124,15 @@ header small{color:#653525}
 #groups{gap:9px;margin-top:18px}
 #groups button{border:1px solid #948269;background:var(--tint);box-shadow:none}
 #groups button:before,#groups button:after{display:none}
-#groups i,.front i{font-size:0;filter:none;background:var(--pine);display:block;width:25px;height:25px;margin:6px auto;border-radius:50%;box-shadow:none}
-#groups button:nth-child(3n+2) i{border-radius:0;background:#a94331}
-#groups button:nth-child(3n) i{border-radius:0;background:#705523;clip-path:polygon(50% 0,100% 100%,0 100%)}
-.front i{margin:0 4px;flex-shrink:0;background:#a94331}
+#groups i,.front i{
+ display:grid;place-items:center;width:45px;height:43px;font-size:27px;line-height:1;
+ padding:0;border-radius:12px;border:1px solid #fff9;
+ background:linear-gradient(145deg,#fff9,#fff2);
+ box-shadow:inset 0 1px 0 #fffd,0 2px 3px #44312024;
+ font-family:"Apple Color Emoji","Noto Color Emoji","Segoe UI Emoji",sans-serif;
+}
+#groups i{margin:2px auto 6px;filter:none}
+.front i{margin:0;flex-shrink:0;background:linear-gradient(145deg,#fff8,transparent),var(--tint)}
 nav [aria-pressed=true],.primary,#add{background:var(--pine);box-shadow:none}
 nav button,#tools button{white-space:normal;line-height:1.2}
 .flipped .back{background:#fffaf0;box-shadow:4px 5px #d4bea0}
@@ -161,11 +166,11 @@ nav button,#tools button{white-space:normal;line-height:1.2}
 </form></dialog>
 <script id="core">
 const categories=[
- ['🍜','餐馆','#ffe1cd',/餐|饭|料理|拉面|火鍋|海鲜|marisqueira|churrascaria|restaurante|pizzaria|食堂|面馆|火锅|寿司|烤|小吃|restaurant|ramen|pizza|sushi|bistro|burger|kitchen|tasca|noodle|brunch/i],
+ ['🍽️','餐馆','#ffe1cd',/餐|饭|料理|拉面|火鍋|海鲜|marisqueira|churrascaria|restaurante|pizzaria|食堂|面馆|火锅|寿司|烤|小吃|restaurant|ramen|pizza|sushi|bistro|burger|kitchen|tasca|noodle|brunch/i],
  ['☕','咖啡','#f6e3c9',/咖啡|茶馆|café|cafe|coffee|espresso|roaster/i],
  ['🍰','甜点','#ffdfdf',/甜|烘焙|padaria|confeitaria|nata\b|面包|蛋糕|冰淇淋|gelato|bakery|pastel|cake|patisserie/i],
  ['🌳','散步','#dcefd6',/散步|公园|花园|海滩|步道|park|praia|garden|jardim|beach|miradouro/i],
- ['🎨','逛逛','#e6e2fc',/逛逛|书店|博物|livraria|mercado|美术|商场|集市|museum|museu|market|gallery|loja/i],
+ ['🏛️','逛逛','#e6e2fc',/逛逛|书店|博物|livraria|mercado|美术|商场|集市|museum|museu|market|gallery|loja/i],
  ['📍','其他','#dceef6',/./]]
 function classify(name){const i=categories.findIndex(c=>c[3].test(name));return i<0?5:i}
 function extract(raw){
@@ -765,6 +770,11 @@ const states=[tr('想去'),tr('去过'),tr('想再去')]
 let items=[],group=-1,stage=-1,editing=null,auto=true,inbox=[],active=null
 const key='pocket.v1'
 function node(tag,text){const el=document.createElement(tag);el.textContent=text;return el}
+function categoryIcon(symbol){
+ const icon=node('i',symbol)
+ icon.setAttribute('aria-hidden','true')
+ return icon
+}
 function filters(id,labels,current,choose){
  $(id).replaceChildren(...labels.map((label,i)=>{
   const el=node('button',label)
@@ -781,7 +791,7 @@ function render(){
  $('groups').replaceChildren(...categories.map(([icon,label,color],i)=>{
   const b=node('button','')
   b.style.setProperty('--tint',color)
-  b.append(node('i',icon),tr(label),node('b',matches.filter(x=>x.cat===i).length))
+  b.append(categoryIcon(icon),tr(label),node('b',matches.filter(x=>x.cat===i).length))
   b.setAttribute('aria-pressed',group===i)
   b.onclick=()=>{group=group===i?-1:i;render()}
   return b
@@ -898,7 +908,7 @@ function placeCard(x){
  meta.append(badge,x.area)
  summary.append(node('strong',x.name),meta)
  if(x.note)summary.append(node('p',x.note))
- front.append(node('i',emoji),summary,node('em',tr('翻面 ↻')))
+ front.append(categoryIcon(emoji),summary,node('em',tr('翻面 ↻')))
  front.setAttribute('aria-label',x.name+tr('，翻面查看详情'))
  const top=node('div',''),close=node('button',tr('↶ 翻回')),actions=node('div','')
  top.className=actions.className='row'
