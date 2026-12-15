@@ -10,7 +10,7 @@
 
 ## 地点介绍与口碑
 
-翻面可阅读三张里斯本示例卡的中文摘记，标注日期和出处，内容为手工整理的快照。自建地点不套用示例评价。配置 **SERPAPI_KEY** 后，翻面可在应用内加载 **Google Maps** 评价摘记，并尽量附带 **Tripadvisor / Yelp** 片段（同一密钥）。无密钥时点「查找百科介绍」查 Wikipedia，可选打开 Tripadvisor / Yelp 网页；不再默认跳到「店名 + reviews」的 Google 网页搜索。同名分店仍可能对错地点。
+翻面可阅读三张里斯本示例卡的中文摘记，标注日期和出处，内容为手工整理的快照。自建地点不套用示例评价。配置 **SERPAPI_KEY** 后，翻面在应用内显示 **Google Maps** 评价摘记，并尽量附带 **Tripadvisor / Yelp** 片段（同一密钥；有密钥时不以站外链接为主路径）。缺 `data_id` 时会先用店名+位置查 Maps 再拉评价。无密钥时点「查找百科介绍」查 Wikipedia，可选打开 Tripadvisor / Yelp 网页；不再默认跳到「店名 + reviews」的 Google 网页搜索。同名分店仍可能对错地点。
 
 分享入库时会展开短链并补全店名、地址、分类；有 **SERPAPI_KEY** 时还会写入评分、简介与最新 Maps 评价（与网页 `server.mjs` 同一套 SerpAPI）。翻面刷新时再拉 Tripadvisor / Yelp。没有密钥时走 Nominatim + Wikipedia（免费）。**SERPAPI_KEY 是唯一需要你配置的密钥**（一次即可）：
 
