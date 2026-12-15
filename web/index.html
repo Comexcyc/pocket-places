@@ -247,6 +247,15 @@ function placeFromShare(raw){
  if(!p.url||!p.name)return null
  return {name:p.name,url:p.url,area:p.area,note:p.note,tags:'',collection:'',cat:p.cat,stage:0,added:Date.now()}
 }
+function mergeResolved(local,remote){
+ const url=(remote?.url||local.url||'').trim()
+ const name=(remote?.name||local.name||'').trim()
+ if(!url||!name)return null
+ const area=(remote?.area||local.area||'').trim()
+ const note=(local.note||'').trim()
+ const cat=[name,remote?.category||'',note].map(classify).find(c=>c!==5)??(Number.isInteger(local.cat)?local.cat:5)
+ return {name,url,area,note,tags:'',collection:'',cat,stage:0,added:Date.now()}
+}
 function csvRows(text){
  const rows=[]
  let row=[],field='',quoted=false
@@ -736,6 +745,21 @@ const words={
   "Guardado · {name}",
   "Guardado · {name}"
  ],
+ "正在查找地点…": [
+  "Looking up place…",
+  "A procurar o local…",
+  "Buscando el lugar…"
+ ],
+ "已联网补全并收藏 · {name}": [
+  "Looked up and saved · {name}",
+  "Completado e guardado · {name}",
+  "Completado y guardado · {name}"
+ ],
+ "已从链接补全名称和地址。": [
+  "Name and address filled from the link.",
+  "Nome e morada preenchidos a partir da ligação.",
+  "Nombre y dirección rellenados desde el enlace."
+ ],
  "已识别地址和分类，可再改备注。": [
   "Address and category filled. Notes are optional.",
   "Morada e categoria preenchidas. A nota é opcional.",
@@ -1025,16 +1049,41 @@ function placeCard(x){
  turn.append(front,back);card.append(turn)
  return card
 }
+let enrichSeq=0
+async function lookupShare(text,url=''){
+ if(!document.querySelector('meta[name=place-resolve]'))return null
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000)
+ try{
+  const response=await fetch('/api/resolve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text,url,locale}),signal:controller.signal})
+  if(!response.ok)return null
+  return await response.json()
+ }catch{return null}
+ finally{clearTimeout(timer)}
+}
 function parseLink(){
- const raw=$('link').value.trim(),place=parseShare(raw)
- $('link').setCustomValidity(raw&&!place.url?tr('请输入 Google Maps 地点链接'):'')
- if(!editing||place.name)$('name').value=place.name
+ const raw=$('link').value.trim(),local=parseShare(raw)
+ $('link').setCustomValidity(raw&&!local.url?tr('请输入 Google Maps 地点链接'):'')
+ if(!editing||local.name)$('name').value=local.name
  if(auto){
-  if(place.area)$('area').value=place.area
-  if(place.note&&!$('note').value)$('note').value=place.note
-  $('cat').selectedIndex=place.name?place.cat:classify($('name').value)
+  if(local.area)$('area').value=local.area
+  if(local.note&&!$('note').value)$('note').value=local.note
+  $('cat').selectedIndex=local.name?local.cat:classify($('name').value)
  }
- $('info').textContent=raw&&!place.url?tr('未识别地图链接，可以清空后手动填写。'):place.url&&!place.name?tr('链接里没有店名，请补一下名称。'):place.area?tr('已识别地址和分类，可再改备注。'):tr('可以手动调整分类。')
+ $('info').textContent=raw&&!local.url?tr('未识别地图链接，可以清空后手动填写。'):local.url&&!local.name?tr('链接里没有店名，请补一下名称。'):local.area?tr('已识别地址和分类，可再改备注。'):tr('可以手动调整分类。')
+ const seq=++enrichSeq
+ if(!auto||!local.url||!document.querySelector('meta[name=place-resolve]'))return
+ lookupShare(raw,local.url).then(remote=>{
+  if(seq!==enrichSeq||!auto||!remote)return
+  const place=mergeResolved(local,remote)
+  if(!place)return
+  if(!editing||place.name)$('name').value=place.name
+  if(place.area)$('area').value=place.area
+  $('cat').selectedIndex=place.cat
+  if(remote.url&&local.url&&remote.url!==local.url&&$('link').value.includes(local.url)){
+   $('link').value=$('link').value.replace(local.url,remote.url)
+  }
+  $('info').textContent=place.area?tr('已从链接补全名称和地址。'):tr('可以手动调整分类。')
+ })
 }
 function openSheet(x=null,raw=''){
  editing=x;auto=!x
@@ -1057,26 +1106,40 @@ function toast(message){
  clearTimeout(toastTimer)
  toastTimer=setTimeout(()=>el.classList.remove('show'),2600)
 }
+let sharing=false
 function finishShare(){
  if(active)window.webkit?.messageHandlers?.done?.postMessage(active.id)
  active=null
  nextShare()
 }
-function ingestShare(text){
- const place=placeFromShare(text)
- if(!place){
-  openSheet(null,text)
-  return
- }
- if(items.some(y=>y.url===place.url)){
-  toast(tr('这个链接已经收藏过啦'))
-  finishShare()
-  return
- }
- if(commit([place,...items])){
-  toast(tr('已自动收藏 · {name}',{name:place.name}))
-  finishShare()
- }else openSheet(null,text)
+async function ingestShare(text){
+ sharing=true
+ try{
+  const local=parseShare(text)
+  let remote=null,online=false
+  if(local.url&&document.querySelector('meta[name=place-resolve]')){
+   toast(tr('正在查找地点…'))
+   remote=await lookupShare(text,local.url)
+   online=!!(remote&&(remote.name||remote.area||(remote.url&&remote.url!==local.url)))
+  }
+  const place=mergeResolved(local,remote||{})
+  if(!place){
+   openSheet(null,text)
+   return
+  }
+  const urls=new Set([place.url,local.url].filter(Boolean))
+  if(items.some(y=>urls.has(y.url))){
+   toast(tr('这个链接已经收藏过啦'))
+   sharing=false
+   finishShare()
+   return
+  }
+  if(commit([place,...items])){
+   toast(tr(online?'已联网补全并收藏 · {name}':'已自动收藏 · {name}',{name:place.name}))
+   sharing=false
+   finishShare()
+  }else openSheet(null,text)
+ }finally{sharing=false}
 }
 function commit(next){
  try{localStorage.setItem(key,JSON.stringify(next))}
@@ -1138,7 +1201,9 @@ $('accept').onclick=()=>{
  if(pendingImport.length&&commit([...pendingImport,...items]))$('batch').close()
 }
 function nextShare(){
- if(!$('batch').open&&!$('sheet').open&&inbox.length){active=inbox.shift();ingestShare(active.text)}
+ if(sharing||$('batch').open||$('sheet').open||!inbox.length)return
+ active=inbox.shift()
+ void ingestShare(active.text)
 }
 window.receive=(id,text)=>{
  if(active?.id!==id&&!inbox.some(x=>x.id===id))inbox.push({id,text})
