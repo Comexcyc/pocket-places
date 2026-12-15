@@ -1,0 +1,9 @@
+# Local SerpAPI key for Android builds (copy from secrets.properties.example)
+android/secrets.properties
+android/.gradle/
+android/**/build/
+*.xcuserstate
+xcuserdata/
+.DS_Store
+# iOS: put the key in ios/Secrets.plist or Xcode scheme env SERPAPI_KEY —
+# keep real keys out of commits (Secrets.plist ships empty).

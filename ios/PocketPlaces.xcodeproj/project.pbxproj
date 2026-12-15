@@ -165,6 +165,7 @@
 			<key>files</key>
 			<array>
 				<string>00000000000000000000000B</string>
+				<string>A00000000000000000000002</string>
 			</array>
 			<key>isa</key>
 			<string>PBXSourcesBuildPhase</string>
@@ -186,6 +187,7 @@
 			<array>
 				<string>00000000000000000000000D</string>
 				<string>F00000000000000000000002</string>
+				<string>A00000000000000000000004</string>
 			</array>
 			<key>isa</key>
 			<string>PBXResourcesBuildPhase</string>
@@ -366,6 +368,8 @@
 			<key>children</key>
 			<array>
 				<string>000000000000000000000001</string>
+				<string>A00000000000000000000001</string>
+				<string>A00000000000000000000003</string>
 				<string>000000000000000000000002</string>
 				<string>000000000000000000000003</string>
 				<string>000000000000000000000018</string>
@@ -490,6 +494,42 @@
 			<string>PBXBuildFile</string>
 			<key>fileRef</key>
 			<string>F00000000000000000000001</string>
+		</dict>
+		<key>A00000000000000000000001</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>Secrets.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>A00000000000000000000002</key>
+		<dict>
+			<key>fileRef</key>
+			<string>A00000000000000000000001</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
+		<key>A00000000000000000000003</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>text.plist.xml</string>
+			<key>path</key>
+			<string>Secrets.plist</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>A00000000000000000000004</key>
+		<dict>
+			<key>fileRef</key>
+			<string>A00000000000000000000003</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
 		</dict>
 	</dict>
 	<key>rootObject</key>

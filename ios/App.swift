@@ -54,7 +54,7 @@ final class PocketScene: UIResponder, UIWindowSceneDelegate, WKNavigationDelegat
             var timer=setTimeout(function(){
               var p=window.__placeResolvePending[id];if(!p)return;delete window.__placeResolvePending[id];
               p.reject(new Error('timeout'));
-            },8000);
+            },14000);
             window.__placeResolvePending[id]={resolve:resolve,reject:reject,timer:timer};
             try{
               window.webkit.messageHandlers.placeResolve.postMessage({id:id,text:String(text||''),url:String(url||'')});
@@ -162,8 +162,8 @@ final class PocketScene: UIResponder, UIWindowSceneDelegate, WKNavigationDelegat
 enum MapsResolve {
     private static let session: URLSession = {
         let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 6
-        config.timeoutIntervalForResource = 7
+        config.timeoutIntervalForRequest = 8
+        config.timeoutIntervalForResource = 12
         config.httpAdditionalHeaders = ["User-Agent": "PocketPlaces/0.1"]
         return URLSession(configuration: config)
     }()
@@ -181,6 +181,23 @@ enum MapsResolve {
         var dataId = details.dataId.isEmpty ? expanded.dataId : details.dataId
         let coords = details.coords.isEmpty ? expanded.coords : details.coords
         var source = name.isEmpty ? "" : "url"
+        var rating = 0.0
+        var intro = ""
+        var reviews: [[String: Any]] = []
+        let lang = language.split(separator: "-").first.map(String.init) ?? "en"
+        let serpKey = AppSecrets.serpAPIKey
+        let query = name.isEmpty ? (expanded.url.isEmpty ? token : expanded.url) : name
+        if !serpKey.isEmpty {
+            if let hit = await serpMaps(query: query, language: lang, key: serpKey, coords: coords) {
+                if name.isEmpty { name = hit.name }
+                if area.isEmpty { area = hit.area }
+                if category.isEmpty { category = hit.category }
+                if dataId.isEmpty { dataId = hit.dataId }
+                if rating == 0 { rating = hit.rating }
+                if intro.isEmpty { intro = hit.intro }
+                if source.isEmpty { source = "serpapi" }
+            }
+        }
         if name.isEmpty || area.isEmpty {
             if let geo = await nominatim(name: name, coords: coords, language: language) {
                 if name.isEmpty { name = geo.name }
@@ -188,6 +205,9 @@ enum MapsResolve {
                 if category.isEmpty { category = geo.category }
                 if source.isEmpty { source = "nominatim" }
             }
+        }
+        if !serpKey.isEmpty && dataId.range(of: #"^0x[0-9a-f]+:0x[0-9a-f]+$"#, options: [.regularExpression, .caseInsensitive]) != nil {
+            reviews = await serpReviews(dataId: dataId, language: lang, key: serpKey)
         }
         let finalURL = details.url.isEmpty ? expanded.url : details.url
         return [
@@ -197,10 +217,105 @@ enum MapsResolve {
             "category": category,
             "dataId": dataId,
             "source": source.isEmpty ? (finalURL.isEmpty ? "" : "url") : source,
-            "rating": 0,
-            "intro": "",
-            "reviews": [] as [Any]
+            "rating": rating,
+            "intro": intro,
+            "reviews": reviews
         ]
+    }
+
+    private struct SerpPlace {
+        var name = ""
+        var area = ""
+        var category = ""
+        var dataId = ""
+        var rating = 0.0
+        var intro = ""
+    }
+
+    nonisolated private static func serpMaps(query: String, language: String, key: String, coords: String) async -> SerpPlace? {
+        guard !query.isEmpty else { return nil }
+        var components = URLComponents(string: "https://serpapi.com/search.json")!
+        var items = [
+            URLQueryItem(name: "engine", value: "google_maps"),
+            URLQueryItem(name: "type", value: "search"),
+            URLQueryItem(name: "q", value: query),
+            URLQueryItem(name: "hl", value: language),
+            URLQueryItem(name: "api_key", value: key)
+        ]
+        if coords.range(of: #"^-?\d+\.\d+,-?\d+\.\d+$"#, options: .regularExpression) != nil {
+            items.append(URLQueryItem(name: "ll", value: "@\(coords),14z"))
+        }
+        components.queryItems = items
+        guard let url = components.url else { return nil }
+        do {
+            let (data, response) = try await session.data(for: URLRequest(url: url))
+            guard (response as? HTTPURLResponse)?.statusCode == 200,
+                  let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+            let place = (json["place_results"] as? [String: Any])
+                ?? ((json["local_results"] as? [[String: Any]])?.first)
+            guard let place, let title = place["title"] as? String, !title.isEmpty else { return nil }
+            var types: [String] = []
+            if let type = place["type"] as? String { types.append(type) }
+            if let more = place["types"] as? [String] { types.append(contentsOf: more) }
+            let ratingValue: Double
+            if let number = place["rating"] as? Double { ratingValue = number }
+            else if let number = place["rating"] as? Int { ratingValue = Double(number) }
+            else if let text = place["rating"] as? String { ratingValue = Double(text) ?? 0 }
+            else { ratingValue = 0 }
+            return SerpPlace(
+                name: title,
+                area: (place["address"] as? String) ?? (place["complete_address"] as? String) ?? "",
+                category: types.joined(separator: " "),
+                dataId: (place["data_id"] as? String) ?? "",
+                rating: ratingValue,
+                intro: (place["description"] as? String) ?? ""
+            )
+        } catch {
+            return nil
+        }
+    }
+
+    nonisolated private static func serpReviews(dataId: String, language: String, key: String) async -> [[String: Any]] {
+        var components = URLComponents(string: "https://serpapi.com/search.json")!
+        components.queryItems = [
+            URLQueryItem(name: "engine", value: "google_maps_reviews"),
+            URLQueryItem(name: "data_id", value: dataId),
+            URLQueryItem(name: "hl", value: language),
+            URLQueryItem(name: "sort_by", value: "newestFirst"),
+            URLQueryItem(name: "no_cache", value: "true"),
+            URLQueryItem(name: "api_key", value: key)
+        ]
+        guard let url = components.url else { return [] }
+        do {
+            let (data, response) = try await session.data(for: URLRequest(url: url))
+            guard (response as? HTTPURLResponse)?.statusCode == 200,
+                  let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let rows = json["reviews"] as? [[String: Any]] else { return [] }
+            var out: [[String: Any]] = []
+            for review in rows.prefix(8) {
+                let snippet = review["extracted_snippet"] as? [String: Any]
+                let translated = snippet?["translated"] as? String
+                let original = snippet?["original"] as? String
+                let text = translated ?? original ?? (review["snippet"] as? String) ?? ""
+                if text.isEmpty { continue }
+                let user = review["user"] as? [String: Any]
+                let ratingValue: Double
+                if let number = review["rating"] as? Double { ratingValue = number }
+                else if let number = review["rating"] as? Int { ratingValue = Double(number) }
+                else { ratingValue = 0 }
+                out.append([
+                    "author": user?["name"] as? String ?? "",
+                    "date": (review["iso_date"] as? String) ?? (review["date"] as? String) ?? "",
+                    "rating": ratingValue,
+                    "original": original ?? "",
+                    "text": text
+                ])
+                if out.count >= 5 { break }
+            }
+            return out
+        } catch {
+            return []
+        }
     }
 
     nonisolated private static func empty() -> [String: Any] {

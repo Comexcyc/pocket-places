@@ -43,6 +43,31 @@ final class PlaceResolver {
             String name = out.optString("name", "");
             String area = out.optString("area", "");
             String coords = out.optString("coords", "");
+            String lang = (language == null || language.isBlank()) ? "en" : language.split("-")[0];
+            String serpKey = BuildConfig.SERPAPI_KEY == null ? "" : BuildConfig.SERPAPI_KEY.trim();
+            String query = name.isEmpty()
+                ? (expanded.optString("url").isEmpty() ? token : expanded.optString("url"))
+                : name;
+            if (!serpKey.isEmpty() && !serpKey.contains("paste-your")) {
+                JSONObject hit = serpMaps(query, lang, serpKey, coords);
+                if (hit != null) {
+                    if (name.isEmpty()) {
+                        name = hit.optString("name", "");
+                        out.put("name", name);
+                    }
+                    if (area.isEmpty()) {
+                        area = hit.optString("area", "");
+                        out.put("area", area);
+                    }
+                    if (out.optString("category").isEmpty()) out.put("category", hit.optString("category", ""));
+                    if (out.optString("dataId").isEmpty()) out.put("dataId", hit.optString("dataId", ""));
+                    if (out.optDouble("rating", 0) == 0) out.put("rating", hit.optDouble("rating", 0));
+                    if (out.optString("intro").isEmpty()) out.put("intro", hit.optString("intro", ""));
+                    if (out.optString("source").isEmpty()) out.put("source", "serpapi");
+                }
+            }
+            name = out.optString("name", "");
+            area = out.optString("area", "");
             if (name.isEmpty() || area.isEmpty()) {
                 JSONObject geo = nominatim(name, coords, language == null || language.isBlank() ? "en" : language);
                 if (geo != null) {
@@ -52,10 +77,100 @@ final class PlaceResolver {
                     if (out.optString("source").isEmpty()) out.put("source", "nominatim");
                 }
             }
+            String dataId = out.optString("dataId", "");
+            if (!serpKey.isEmpty() && !serpKey.contains("paste-your")
+                && dataId.matches("(?i)0x[0-9a-f]+:0x[0-9a-f]+")) {
+                out.put("reviews", serpReviews(dataId, lang, serpKey));
+            }
             out.remove("coords");
             if (out.optString("source").isEmpty() && !out.optString("url").isEmpty()) out.put("source", "url");
         } catch (Exception ignored) {}
         return out.toString();
+    }
+
+    private static JSONObject serpMaps(String query, String language, String key, String coords) {
+        if (query == null || query.isEmpty()) return null;
+        try {
+            String endpoint = "https://serpapi.com/search.json?engine=google_maps&type=search&q=" +
+                URLEncoder.encode(query, StandardCharsets.UTF_8) +
+                "&hl=" + URLEncoder.encode(language, StandardCharsets.UTF_8) +
+                "&api_key=" + URLEncoder.encode(key, StandardCharsets.UTF_8);
+            if (coords != null && coords.matches("^-?\\d+\\.\\d+,-?\\d+\\.\\d+$")) {
+                endpoint += "&ll=" + URLEncoder.encode("@" + coords + ",14z", StandardCharsets.UTF_8);
+            }
+            JSONObject data = httpJson(endpoint);
+            if (data == null) return null;
+            JSONObject place = data.optJSONObject("place_results");
+            if (place == null) {
+                JSONArray local = data.optJSONArray("local_results");
+                if (local != null && local.length() > 0) place = local.getJSONObject(0);
+            }
+            if (place == null || place.optString("title").isEmpty()) return null;
+            StringBuilder category = new StringBuilder(place.optString("type", ""));
+            JSONArray types = place.optJSONArray("types");
+            if (types != null) {
+                for (int i = 0; i < types.length(); i++) {
+                    if (category.length() > 0) category.append(' ');
+                    category.append(types.optString(i));
+                }
+            }
+            return new JSONObject()
+                .put("name", place.optString("title"))
+                .put("area", place.optString("address", place.optString("complete_address", "")))
+                .put("category", category.toString())
+                .put("dataId", place.optString("data_id", ""))
+                .put("rating", place.optDouble("rating", 0))
+                .put("intro", place.optString("description", ""));
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static JSONArray serpReviews(String dataId, String language, String key) {
+        JSONArray out = new JSONArray();
+        try {
+            String endpoint = "https://serpapi.com/search.json?engine=google_maps_reviews&data_id=" +
+                URLEncoder.encode(dataId, StandardCharsets.UTF_8) +
+                "&hl=" + URLEncoder.encode(language, StandardCharsets.UTF_8) +
+                "&sort_by=newestFirst&no_cache=true&api_key=" +
+                URLEncoder.encode(key, StandardCharsets.UTF_8);
+            JSONObject data = httpJson(endpoint);
+            if (data == null) return out;
+            JSONArray rows = data.optJSONArray("reviews");
+            if (rows == null) return out;
+            for (int i = 0; i < rows.length() && out.length() < 5; i++) {
+                JSONObject review = rows.getJSONObject(i);
+                JSONObject snippet = review.optJSONObject("extracted_snippet");
+                String translated = snippet == null ? "" : snippet.optString("translated", "");
+                String original = snippet == null ? "" : snippet.optString("original", "");
+                String text = !translated.isEmpty() ? translated
+                    : (!original.isEmpty() ? original : review.optString("snippet", ""));
+                if (text.isEmpty()) continue;
+                JSONObject user = review.optJSONObject("user");
+                out.put(new JSONObject()
+                    .put("author", user == null ? "" : user.optString("name", ""))
+                    .put("date", review.optString("iso_date", review.optString("date", "")))
+                    .put("rating", review.optDouble("rating", 0))
+                    .put("original", original)
+                    .put("text", text));
+            }
+        } catch (Exception ignored) {}
+        return out;
+    }
+
+    private static JSONObject httpJson(String endpoint) throws Exception {
+        HttpURLConnection conn = (HttpURLConnection) new URL(endpoint).openConnection();
+        conn.setRequestMethod("GET");
+        conn.setRequestProperty("User-Agent", "PocketPlaces/0.1");
+        conn.setRequestProperty("Accept", "application/json");
+        conn.setConnectTimeout(7000);
+        conn.setReadTimeout(8000);
+        try {
+            if (conn.getResponseCode() != 200) return null;
+            return new JSONObject(readBody(conn));
+        } finally {
+            conn.disconnect();
+        }
     }
 
     private static JSONObject empty() {

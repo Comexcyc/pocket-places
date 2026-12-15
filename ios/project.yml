@@ -12,7 +12,14 @@ targets:
   PocketPlaces:
     type: application
     platform: iOS
-    sources: [App.swift, ../web/index.html, Assets.xcassets]
+    sources:
+      - App.swift
+      - Secrets.swift
+      - path: Secrets.plist
+        buildPhase: resources
+      - path: ../web/index.html
+        buildPhase: resources
+      - Assets.xcassets
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.comexcyc.pocketplaces
