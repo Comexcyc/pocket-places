@@ -95,6 +95,24 @@ public class MainActivity extends Activity {
                     });
                 }, "place-reviews").start();
             }
+            @JavascriptInterface public void geocode(String id, String name, String area, String locale) {
+                final String lang = (locale == null || locale.isBlank())
+                    ? getResources().getConfiguration().getLocales().get(0).toLanguageTag()
+                    : locale;
+                final String resolveId = id == null ? "" : id;
+                new Thread(() -> {
+                    String json = "{\"coords\":\"\"}";
+                    try {
+                        json = PlaceResolver.geocode(name, area, lang);
+                    } catch (Throwable ignored) {}
+                    final String payload = json == null || json.isEmpty() ? "{\"coords\":\"\"}" : json;
+                    runOnUiThread(() -> {
+                        if (view == null) return;
+                        view.evaluateJavascript(
+                            "window.placeResolveDone(" + JSONObject.quote(resolveId) + "," + payload + ",null)", null);
+                    });
+                }, "place-geocode").start();
+            }
         }, "PlaceResolveBridge");
         view.setWebChromeClient(new WebChromeClient() {
             @Override public boolean onShowFileChooser(WebView web, ValueCallback<Uri[]> callback,
@@ -151,6 +169,14 @@ public class MainActivity extends Activity {
                     "delete window.__placeResolvePending[id];p.reject(new Error('timeout'));},16000);" +
                     "window.__placeResolvePending[id]={resolve:resolve,reject:reject,timer:timer};" +
                     "try{PlaceResolveBridge.reviews(id,String(opts.dataId||''),String(opts.name||''),String(opts.area||''),String(opts.locale||''));}" +
+                    "catch(err){delete window.__placeResolvePending[id];clearTimeout(timer);reject(err);}" +
+                    "});}};" +
+                    "window.PlaceGeocode={lookup:function(opts){opts=opts||{};return new Promise(function(resolve,reject){" +
+                    "var id=Math.random().toString(36).slice(2);" +
+                    "var timer=setTimeout(function(){var p=window.__placeResolvePending[id];if(!p)return;" +
+                    "delete window.__placeResolvePending[id];p.reject(new Error('timeout'));},8000);" +
+                    "window.__placeResolvePending[id]={resolve:resolve,reject:reject,timer:timer};" +
+                    "try{PlaceResolveBridge.geocode(id,String(opts.name||''),String(opts.area||''),String(opts.locale||''));}" +
                     "catch(err){delete window.__placeResolvePending[id];clearTimeout(timer);reject(err);}" +
                     "});}};",
                     value -> {

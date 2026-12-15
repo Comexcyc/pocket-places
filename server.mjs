@@ -431,13 +431,28 @@ export async function mapsPlace(query,language,key,request=fetch,ll=''){
  }
 }
 
-export async function nominatimLookup({name='',coords='',language='en'}={},request=fetch){
+export function normalizeServerCoords(raw=''){
+ const text=String(raw||'').trim()
+ const m=text.match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)(?:\s|,|$)/)
+ if(!m)return ''
+ const lat=Number(m[1]),lng=Number(m[2])
+ if(!Number.isFinite(lat)||!Number.isFinite(lng)||Math.abs(lat)>90||Math.abs(lng)>180)return ''
+ return `${lat},${lng}`
+}
+
+export async function geocodePlace({name='',area='',language='en'}={},request=fetch){
+ const hit=await nominatimLookup({name,area,language},request)
+ return {coords:normalizeServerCoords(hit?.coords||''),area:hit?.area||'',name:hit?.name||name||''}
+}
+
+export async function nominatimLookup({name='',area='',coords='',language='en'}={},request=fetch){
  const headers={Accept:'application/json','User-Agent':'PocketPlaces/0.1'}
  const lang=language||'en'
- // Prefer search-by-name when we already know the shop; reverse geocode is a fallback for nameless pins.
- if(name){
+ const query=[name,area].map(s=>String(s||'').trim()).filter(Boolean).join(', ')
+ // Prefer search-by-name/address when we already know the shop; reverse geocode is a fallback for nameless pins.
+ if(query){
   const url=new URL('https://nominatim.openstreetmap.org/search')
-  url.searchParams.set('q',name)
+  url.searchParams.set('q',query)
   url.searchParams.set('format','json')
   url.searchParams.set('limit','1')
   url.searchParams.set('accept-language',lang)
@@ -451,7 +466,7 @@ export async function nominatimLookup({name='',coords='',language='en'}={},reque
    const [hit]=await response.json()
    if(hit?.display_name){
     const hitCoords=Number.isFinite(Number(hit.lat))&&Number.isFinite(Number(hit.lon))?`${hit.lat},${hit.lon}`:''
-    return {name:hit.name||name,area:hit.display_name,category:hit.type||hit.class||'',coords:hitCoords||coords||''}
+    return {name:hit.name||name||query,area:hit.display_name,category:hit.type||hit.class||'',coords:hitCoords||coords||''}
    }
   }
  }
@@ -549,9 +564,9 @@ export async function resolveMapsShare({url='',text='',locale='en'}={},braveKey=
    }
   }catch{}
  }
- if(!area||!name){
+ if(!area||!name||!coords){
   try{
-   const geo=await nominatimLookup({name,coords,language},request)
+   const geo=await nominatimLookup({name,area,coords,language},request)
    if(geo){
     if(!name||isConsentTitle(name))name=geo.name
     if(isConsentTitle(name))name=''
@@ -615,6 +630,20 @@ export function localApp(key,reviewsKey){
     if(!(url||text).trim()||(url+text).length>1800)return send(400)
     const resolved=await resolveMapsShare({url,text,locale},key,reviewsKey)
     return send(200,JSON.stringify(resolved),'application/json')
+   }catch{return send(400)}
+  }
+  if(req.url==='/api/geocode'&&req.method==='POST'){
+   if(!allowOrigin())return send(403)
+   try{
+    const data=await readJson()
+    if(data==null)return
+    const name=typeof data.name==='string'?data.name.trim():''
+    const area=typeof data.area==='string'?data.area.trim():''
+    const locale=typeof data.locale==='string'?data.locale:'en'
+    if(!(name||area)|| (name+area).length>400)return send(400)
+    const language=typeof locale==='string'&&/^[a-z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$/.test(locale)?locale.split('-')[0]:'en'
+    const hit=await geocodePlace({name,area,language})
+    return send(200,JSON.stringify(hit),'application/json')
    }catch{return send(400)}
   }
   if((!key&&!reviewsKey)||req.url!=='/api/places'||req.method!=='POST')return send(404)

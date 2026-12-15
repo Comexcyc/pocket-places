@@ -157,17 +157,19 @@ nav button,#tools button{white-space:normal;line-height:1.2}
 #mapBar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 var(--pad) 10px;flex-wrap:wrap}
 #mapBar p{margin:0;font-size:13px;color:#565746;font-weight:540}
 #mapFit{background:#e8eee7;color:var(--pine);font-size:13px;padding:8px 12px}
-#map{position:relative;height:min(72dvh,580px);min-height:300px;width:100%;border-top:1px solid #948269;border-bottom:1px solid #948269;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;background:radial-gradient(ellipse at 50% 42%,#2a4a5e 0%,#1a2a34 42%,#12181c 78%,#0c1014 100%)}
+#map{position:relative;height:min(72dvh,580px);min-height:300px;width:100%;border-top:1px solid #7a6a55;border-bottom:1px solid #7a6a55;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;background:
+ radial-gradient(ellipse 120% 80% at 50% 18%,#1a2c3a00 40%,#070b10ee 100%),
+ radial-gradient(ellipse at 50% 40%,#3a6278 0%,#1c3344 34%,#121c24 68%,#080c10 100%)}
 #globe{display:block;width:100%;height:100%;cursor:grab}
 #globe:active{cursor:grabbing}
-#mapTip{position:absolute;z-index:2;min-width:140px;max-width:min(78vw,260px);padding:10px 12px;border:1px solid #948269;border-radius:4px;background:#fffaf0;box-shadow:4px 5px #0006;pointer-events:auto}
+#mapTip{position:absolute;z-index:2;min-width:148px;max-width:min(78vw,280px);padding:12px 14px;border:1px solid #c4b49a55;border-radius:14px;background:linear-gradient(165deg,#fffaf2f2,#f3e8d6ee);box-shadow:0 14px 36px #06101866,0 1px 0 #fff8;backdrop-filter:blur(10px);pointer-events:auto}
 #mapTip[hidden]{display:none!important}
-#mapTip strong{display:block;font-size:15px;margin-bottom:2px}
-#mapTip span{display:block;font-size:12px;color:#685949}
-#mapTip button{display:block;width:100%;margin-top:8px;padding:8px;background:var(--pine);color:#fff;border-radius:3px}
-#mapEmpty{text-align:center;padding:28px 16px;margin:12px var(--pad);border:1px dashed #d9cdbd;background:#ffffff66;border-radius:4px}
-@media(min-width:640px){#mapPanel{margin-left:0;margin-right:0;border-radius:4px;overflow:hidden}#map{border:1px solid #948269;border-radius:4px}#mapBar{margin-left:0;margin-right:0}}
-@media(prefers-reduced-motion:reduce){#map{background:#1a2a34}}
+#mapTip strong{display:block;font-size:15px;margin-bottom:2px;color:#2c241c}
+#mapTip span{display:block;font-size:12px;color:#6a5a48}
+#mapTip button{display:block;width:100%;margin-top:8px;padding:9px;background:linear-gradient(180deg,#3f6f5c,#2c5546);color:#fff;border-radius:10px;box-shadow:0 6px 14px #1a3a3040}
+#mapEmpty{text-align:center;padding:28px 16px;margin:12px var(--pad);border:1px dashed #d9cdbd;background:#ffffff66;border-radius:12px}
+@media(min-width:640px){#mapPanel{margin-left:0;margin-right:0;border-radius:12px;overflow:hidden}#map{border:1px solid #7a6a55;border-radius:12px}#mapBar{margin-left:0;margin-right:0}}
+@media(prefers-reduced-motion:reduce){#map{background:#152028}}
 </style>
 <main>
 <header><div><small>POCKET PLACES</small><h1><span data-copy="口袋好去处">口袋好去处</span></h1><p id="count"></p></div>
@@ -1061,10 +1063,20 @@ const words={
   "{n} no globo",
   "{n} en el globo"
  ],
- "还没有可显示的坐标。收藏含 @纬度,经度 的地图链接，或从分享解析补全。": [
-  "No coordinates yet. Save a Maps link with @lat,lng, or resolve a share to fill them in.",
-  "Ainda sem coordenadas. Guarde uma ligação com @lat,lng ou resolva uma partilha.",
-  "Aún no hay coordenadas. Guarda un enlace con @lat,lng o resuelve un compartido."
+ "还没有可显示的坐标。收藏含地址的地点后，地球会自动定位；也可保存带 @纬度,经度 的地图链接。": [
+  "No pins yet. Save places with an address and the globe will locate them, or use a Maps link with @lat,lng.",
+  "Ainda sem pinos. Guarde locais com morada e o globo localiza-os, ou use uma ligação com @lat,lng.",
+  "Aún sin pines. Guarda lugares con dirección y el globo los ubica, o usa un enlace con @lat,lng."
+ ],
+ "正在定位收藏…": [
+  "Locating places…",
+  "A localizar locais…",
+  "Localizando lugares…"
+ ],
+ "定位中 {n} 处": [
+  "Locating {n}…",
+  "A localizar {n}…",
+  "Localizando {n}…"
  ],
  "打开详情": [
   "Open details",
@@ -1099,8 +1111,17 @@ const demoCoords={
 }
 const globeState={
  ready:false,points:[],rotY:-0.55,rotX:0.32,zoom:1,spin:true,
- drag:null,pinch:null,raf:0,fitted:false,hit:[],pulse:0
+ drag:null,pinch:null,raf:0,fitted:false,hit:[],pulse:0,breath:0,stars:null
 }
+const geoTried=new Set()
+let geoBusy=false
+// Coarse designed land patches (lat,lng,rx°,ry°,tilt) — illustrative, not a basemap
+const landPatches=[
+ [15,-90,38,22,0.2],[5,-58,28,32,-0.15],[48,-100,22,12,0.1],
+ [50,10,28,16,0.05],[10,20,28,30,0.1],[0,25,22,18,-0.2],
+ [45,90,40,18,0.15],[25,105,22,16,-0.05],[-25,135,22,16,0.2],
+ [-15,45,18,22,0.1],[-40,150,12,8,0.3],[65,40,28,10,0],[20,78,14,12,0]
+]
 function node(tag,text){const el=document.createElement(tag);el.textContent=text;return el}
 const categoryDrawings={
  plate: `<path d="M12 12v11q0 3 3 4v19m3-34v10q0 4-3 5m0-16v11M51 12q-5 5-5 17h5v17" fill="none" stroke="#80523c" stroke-width="2.4" stroke-linecap="round"/><ellipse cx="32" cy="31" rx="14" ry="15" fill="#b99577"/><circle cx="32" cy="29" r="14" fill="url(#COLOR)"/><circle cx="32" cy="29" r="9" fill="#f3d9b8" stroke="#c49b78"/><path d="M22 24q3-6 10-7" fill="none" stroke="#fffae9" stroke-width="2" stroke-linecap="round"/>`,
@@ -1166,14 +1187,19 @@ function focusGlobe(points){
  avg.x/=points.length;avg.y/=points.length;avg.z/=points.length
  const len=Math.hypot(avg.x,avg.y,avg.z)||1
  avg.x/=len;avg.y/=len;avg.z/=len
- globeState.rotY=Math.atan2(avg.z,avg.x)
+ // Face the cluster toward the camera (+z), not the right rim (+x).
+ globeState.rotY=Math.atan2(avg.x,avg.z)
  globeState.rotX=Math.asin(Math.max(-0.85,Math.min(0.85,avg.y)))
  let spread=0
  for(const p of points){
   const v=latLngToVec(p.lat,p.lng)
   spread=Math.max(spread,1-(v.x*avg.x+v.y*avg.y+v.z*avg.z))
  }
- globeState.zoom=Math.max(1.05,Math.min(2.6,1.2+(points.length===1?0.7:Math.max(0.55,spread*3.4))))
+ globeState.zoom=Math.max(1.0,Math.min(2.2,1.05+(points.length===1?0.55:Math.max(0.4,spread*3.0))))
+ // Brief pause so Focus places can be seen before idle spin resumes.
+ globeState.spin=false
+ clearTimeout(globeState.focusTimer)
+ globeState.focusTimer=setTimeout(()=>{if(!globeState.drag&&!globeState.pinch)globeState.spin=true},2400)
 }
 function hideGlobeTip(){$('mapTip').hidden=true;$('mapTip').replaceChildren()}
 function openPlaceFromGlobe(point){
@@ -1229,58 +1255,125 @@ function drawGlobeFrame(){
  const {canvas,ctx,w,h,dpr}=sizeGlobeCanvas()
  ctx.setTransform(dpr,0,0,dpr,0,0)
  ctx.clearRect(0,0,w,h)
- const cx=w/2,cy=h*0.48
- const radius=Math.min(w,h)*0.36*globeState.zoom
+ const cx=w/2,cy=h*0.47
  const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches
- globeState.pulse=(globeState.pulse+0.045)%(Math.PI*2)
- // Soft stage glow behind the sphere
- const glow=ctx.createRadialGradient(cx,cy,radius*0.2,cx,cy,radius*1.55)
- glow.addColorStop(0,'#3d6a7a55')
- glow.addColorStop(0.45,'#1c334055')
- glow.addColorStop(1,'#0000')
- ctx.fillStyle=glow
- ctx.beginPath();ctx.arc(cx,cy,radius*1.55,0,Math.PI*2);ctx.fill()
- // Sphere body
- const ocean=ctx.createRadialGradient(cx-radius*0.35,cy-radius*0.4,radius*0.1,cx,cy,radius)
- ocean.addColorStop(0,'#6fa3b0')
- ocean.addColorStop(0.35,'#355f72')
- ocean.addColorStop(0.78,'#243e52')
- ocean.addColorStop(1,'#152636')
+ if(!reduce){
+  globeState.pulse=(globeState.pulse+0.038)%(Math.PI*2)
+  globeState.breath=(globeState.breath+0.012)%(Math.PI*2)
+ }
+ const breath=reduce?0:0.012*Math.sin(globeState.breath)
+ const radius=Math.min(w,h)*(0.30+breath)*globeState.zoom
+ // Starfield (seeded once per size)
+ if(!globeState.stars||globeState.stars.w!==w||globeState.stars.h!==h){
+  const dots=[]
+  let seed=w*7919+h*104729
+  const rnd=()=>{seed^=seed<<13;seed^=seed>>>17;seed^=seed<<5;return (seed>>>0)/4294967296}
+  for(let i=0;i<90;i++)dots.push({x:rnd()*w,y:rnd()*h,r:0.4+rnd()*1.4,a:0.15+rnd()*0.55})
+  globeState.stars={w,h,dots}
+ }
+ for(const s of globeState.stars.dots){
+  const tw=reduce?1:0.65+0.35*Math.sin(globeState.pulse*1.7+s.x)
+  ctx.fillStyle=`rgba(214,232,240,${s.a*tw})`
+  ctx.beginPath();ctx.arc(s.x,s.y,s.r,0,Math.PI*2);ctx.fill()
+ }
+ // Soft stage bloom
+ const stage=ctx.createRadialGradient(cx,cy-radius*0.1,radius*0.15,cx,cy,radius*1.75)
+ stage.addColorStop(0,'rgba(120,170,190,0.28)')
+ stage.addColorStop(0.4,'rgba(40,70,90,0.18)')
+ stage.addColorStop(1,'rgba(0,0,0,0)')
+ ctx.fillStyle=stage
+ ctx.beginPath();ctx.arc(cx,cy,radius*1.75,0,Math.PI*2);ctx.fill()
+ // Atmosphere halo
+ const atmo=ctx.createRadialGradient(cx,cy,radius*0.88,cx,cy,radius*1.38)
+ atmo.addColorStop(0,'rgba(160,210,230,0)')
+ atmo.addColorStop(0.42,'rgba(120,180,200,0.10)')
+ atmo.addColorStop(0.68,'rgba(180,200,210,0.18)')
+ atmo.addColorStop(0.86,'rgba(220,190,130,0.22)')
+ atmo.addColorStop(1,'rgba(8,12,18,0)')
+ ctx.fillStyle=atmo
+ ctx.beginPath();ctx.arc(cx,cy,radius*1.38,0,Math.PI*2);ctx.fill()
+ // Sphere ocean body
+ const ocean=ctx.createRadialGradient(cx-radius*0.38,cy-radius*0.42,radius*0.08,cx+radius*0.1,cy+radius*0.15,radius*1.05)
+ ocean.addColorStop(0,'#8ec4d0')
+ ocean.addColorStop(0.22,'#3f7d90')
+ ocean.addColorStop(0.55,'#1f4a5e')
+ ocean.addColorStop(0.82,'#143344')
+ ocean.addColorStop(1,'#0a1a24')
  ctx.beginPath();ctx.arc(cx,cy,radius,0,Math.PI*2);ctx.fillStyle=ocean;ctx.fill()
- // Stylized land bands (not geographic tiles — designed surface)
  ctx.save()
  ctx.beginPath();ctx.arc(cx,cy,radius,0,Math.PI*2);ctx.clip()
- for(let band=-4;band<=4;band++){
-  const y=cy+band*radius*0.18
-  const amp=radius*(0.55+0.08*Math.sin(globeState.rotY*2+band))
+ // Deep water vignette
+ const deep=ctx.createRadialGradient(cx+radius*0.2,cy+radius*0.35,radius*0.2,cx,cy,radius)
+ deep.addColorStop(0,'rgba(6,18,28,0)')
+ deep.addColorStop(1,'rgba(4,10,16,0.55)')
+ ctx.fillStyle=deep
+ ctx.fillRect(cx-radius,cy-radius,radius*2,radius*2)
+ // Designed land patches projected on the sphere
+ for(const [lat0,lng0,rx,ry,tilt] of landPatches){
+  const samples=[]
+  for(let a=0;a<Math.PI*2;a+=Math.PI/10){
+   const u=Math.cos(a)*rx,v=Math.sin(a)*ry
+   const lat=lat0+u*Math.cos(tilt)-v*Math.sin(tilt)
+   const lng=lng0+u*Math.sin(tilt)+v*Math.cos(tilt)
+   const rotated=rotateVec(latLngToVec(Math.max(-85,Math.min(85,lat)),((lng+540)%360)-180),globeState.rotX,globeState.rotY)
+   if(rotated.z<-0.05)continue
+   samples.push(projectGlobe(rotated,cx,cy,radius))
+  }
+  if(samples.length<4)continue
   ctx.beginPath()
-  ctx.moveTo(cx-amp,y)
-  ctx.bezierCurveTo(cx-amp*0.4,y-radius*0.08,cx+amp*0.2,y+radius*0.1,cx+amp,y+radius*0.02)
-  ctx.bezierCurveTo(cx+amp*0.5,y+radius*0.12,cx-amp*0.3,y+radius*0.14,cx-amp,y)
-  ctx.fillStyle=band%2===0?'#3d5a4688':'#4a6b5280'
+  samples.forEach((p,i)=>{if(i===0)ctx.moveTo(p.x,p.y);else ctx.lineTo(p.x,p.y)})
+  ctx.closePath()
+  const mid=samples[Math.floor(samples.length/2)]
+  const land=ctx.createRadialGradient(mid.x,mid.y,0,mid.x,mid.y,radius*0.35)
+  land.addColorStop(0,'rgba(154,168,120,0.55)')
+  land.addColorStop(0.45,'rgba(86,112,88,0.42)')
+  land.addColorStop(1,'rgba(36,62,70,0)')
+  ctx.fillStyle=land
   ctx.fill()
  }
- // Meridians / parallels for a globe read
- ctx.strokeStyle='#f5ebd822'
- ctx.lineWidth=1
- for(let i=-2;i<=2;i++){
-  const lat=i*28
+ // Soft cloud wisps
+ ctx.save()
+ ctx.globalAlpha=0.08
+ ctx.strokeStyle='#d8e8f0'
+ ctx.lineWidth=1.1
+ ctx.setLineDash([radius*0.04,radius*0.08])
+ for(let i=0;i<4;i++){
+  const lat=-28+i*16+Math.sin(globeState.rotY*0.7+i)*3
   ctx.beginPath()
-  for(let lon=-180;lon<=180;lon+=6){
+  let started=false
+  for(let lon=-150;lon<=150;lon+=6){
+   const p=projectGlobe(rotateVec(latLngToVec(lat,lon+globeState.rotY*8),globeState.rotX,globeState.rotY),cx,cy,radius)
+   if(!p.front){started=false;continue}
+   if(!started){ctx.moveTo(p.x,p.y);started=true}else ctx.lineTo(p.x,p.y)
+  }
+  ctx.stroke()
+ }
+ ctx.restore()
+ // Fine wireframe (front only)
+ ctx.strokeStyle='rgba(245,235,210,0.10)'
+ ctx.lineWidth=0.8
+ for(let i=-2;i<=2;i++){
+  const lat=i*26
+  ctx.beginPath()
+  let started=false
+  for(let lon=-180;lon<=180;lon+=5){
    const p=projectGlobe(rotateVec(latLngToVec(lat,lon),globeState.rotX,globeState.rotY),cx,cy,radius)
-   if(lon===-180)ctx.moveTo(p.x,p.y);else if(p.front)ctx.lineTo(p.x,p.y)
+   if(!p.front){started=false;continue}
+   if(!started){ctx.moveTo(p.x,p.y);started=true}else ctx.lineTo(p.x,p.y)
   }
   ctx.stroke()
  }
  for(let lon=-150;lon<=150;lon+=30){
   ctx.beginPath()
-  for(let lat=-80;lat<=80;lat+=4){
+  let started=false
+  for(let lat=-78;lat<=78;lat+=4){
    const p=projectGlobe(rotateVec(latLngToVec(lat,lon),globeState.rotX,globeState.rotY),cx,cy,radius)
-   if(lat===-80)ctx.moveTo(p.x,p.y);else if(p.front)ctx.lineTo(p.x,p.y)
+   if(!p.front){started=false;continue}
+   if(!started){ctx.moveTo(p.x,p.y);started=true}else ctx.lineTo(p.x,p.y)
   }
   ctx.stroke()
  }
- // Heat blobs + pins (front hemisphere only, back faintly)
+ // Heat density
  const dens=new Map()
  for(const point of globeState.points){
   const key=point.lat.toFixed(1)+','+point.lng.toFixed(1)
@@ -1291,52 +1384,73 @@ function drawGlobeFrame(){
   const rotated=rotateVec(latLngToVec(point.lat,point.lng),globeState.rotX,globeState.rotY)
   const p=projectGlobe(rotated,cx,cy,radius)
   const weight=dens.get(point.lat.toFixed(1)+','+point.lng.toFixed(1))||1
-  const alpha=p.front?0.55+Math.min(0.35,weight*0.12):0.08
-  const bloom=8+weight*5+(p.front?4*Math.sin(globeState.pulse):0)
-  if(p.front||rotated.z>-0.15){
-   const heat=ctx.createRadialGradient(p.x,p.y,0,p.x,p.y,bloom*1.8)
-   heat.addColorStop(0,`rgba(232,193,108,${alpha})`)
-   heat.addColorStop(0.35,`rgba(169,67,49,${alpha*0.85})`)
-   heat.addColorStop(1,'rgba(36,62,82,0)')
+  const alpha=p.front?0.62+Math.min(0.3,weight*0.1):0.07
+  const bloom=(10+weight*6)*(p.front?1:0.55)+(p.front?(5+weight)*Math.max(0,Math.sin(globeState.pulse)):0)
+  if(p.front||rotated.z>-0.12){
+   const heat=ctx.createRadialGradient(p.x,p.y,0,p.x,p.y,bloom*2.1)
+   heat.addColorStop(0,`rgba(255,230,170,${alpha})`)
+   heat.addColorStop(0.22,`rgba(232,170,90,${alpha*0.9})`)
+   heat.addColorStop(0.5,`rgba(186,72,48,${alpha*0.7})`)
+   heat.addColorStop(1,'rgba(20,40,55,0)')
    ctx.fillStyle=heat
-   ctx.beginPath();ctx.arc(p.x,p.y,bloom*1.8,0,Math.PI*2);ctx.fill()
+   ctx.beginPath();ctx.arc(p.x,p.y,bloom*2.1,0,Math.PI*2);ctx.fill()
   }
   if(p.front)projected.push({point,x:p.x,y:p.y,weight})
  }
- // Fan stacked city pins slightly so clusters stay tappable
+ // Luxury pins
  const hits=[]
- projected.forEach((item,i)=>{
-  const twins=projected.filter(o=>Math.hypot(o.x-item.x,o.y-item.y)<10)
+ projected.forEach(item=>{
+  const twins=projected.filter(o=>Math.hypot(o.x-item.x,o.y-item.y)<11)
   let drawX=item.x,drawY=item.y
   if(twins.length>1){
    const rank=twins.indexOf(item)
    const ang=-Math.PI/2+rank*(Math.PI*2/twins.length)
-   drawX+=Math.cos(ang)*Math.min(16,6+twins.length*3)
-   drawY+=Math.sin(ang)*Math.min(16,6+twins.length*3)
+   drawX+=Math.cos(ang)*Math.min(18,7+twins.length*3)
+   drawY+=Math.sin(ang)*Math.min(18,7+twins.length*3)
   }
-  const tint=categories[item.point.x.cat]?.[2]||'#a94331'
-  ctx.beginPath();ctx.arc(drawX,drawY,4.2,0,Math.PI*2)
+  const pinTints=['#c45a3a','#8b5340','#b84d6a','#4f7a4a','#6a5b9a','#3d6f8f']
+  const tint=pinTints[item.point.x.cat]||'#c45a3a'
+  const pulseR=6+2.5*Math.max(0,Math.sin(globeState.pulse+drawX*0.02))
+  const ring=ctx.createRadialGradient(drawX,drawY,1,drawX,drawY,pulseR*2.4)
+  ring.addColorStop(0,`rgba(255,236,190,${0.4+0.2*Math.sin(globeState.pulse)})`)
+  ring.addColorStop(0.4,'rgba(232,170,90,0.2)')
+  ring.addColorStop(1,'rgba(0,0,0,0)')
+  ctx.fillStyle=ring
+  ctx.beginPath();ctx.arc(drawX,drawY,pulseR*2.4,0,Math.PI*2);ctx.fill()
+  ctx.beginPath();ctx.ellipse(drawX+0.5,drawY+3.4,4.4,1.7,0,0,Math.PI*2)
+  ctx.fillStyle='rgba(0,0,0,0.32)';ctx.fill()
+  ctx.beginPath();ctx.arc(drawX,drawY,5.2,0,Math.PI*2)
   ctx.fillStyle=tint;ctx.fill()
-  ctx.strokeStyle='#fffaf0';ctx.lineWidth=1.4;ctx.stroke()
-  hits.push({point:item.point,x:drawX,y:drawY,r:16,cluster:twins.map(t=>t.point)})
+  ctx.strokeStyle='rgba(255,248,235,0.95)';ctx.lineWidth=1.8;ctx.stroke()
+  ctx.beginPath();ctx.arc(drawX-1.5,drawY-1.7,1.6,0,Math.PI*2)
+  ctx.fillStyle='rgba(255,255,255,0.5)';ctx.fill()
+  hits.push({point:item.point,x:drawX,y:drawY,r:18,cluster:twins.map(t=>t.point)})
  })
  globeState.hit=hits
- // Specular rim + atmosphere for slight 3D
- const rim=ctx.createRadialGradient(cx-radius*0.45,cy-radius*0.5,radius*0.05,cx,cy,radius)
- rim.addColorStop(0,'#ffffff55')
- rim.addColorStop(0.22,'#ffffff14')
- rim.addColorStop(0.55,'#0000')
- rim.addColorStop(0.82,'#0000')
- rim.addColorStop(1,'#0a121866')
+ // Specular + terminator
+ const rim=ctx.createRadialGradient(cx-radius*0.42,cy-radius*0.48,radius*0.04,cx,cy,radius)
+ rim.addColorStop(0,'rgba(255,255,255,0.42)')
+ rim.addColorStop(0.18,'rgba(255,255,255,0.12)')
+ rim.addColorStop(0.45,'rgba(255,255,255,0)')
+ rim.addColorStop(0.78,'rgba(0,0,0,0)')
+ rim.addColorStop(1,'rgba(4,10,16,0.45)')
  ctx.beginPath();ctx.arc(cx,cy,radius,0,Math.PI*2);ctx.fillStyle=rim;ctx.fill()
+ // Champagne rim stroke
+ const rimStroke=ctx.createLinearGradient(cx-radius,cy-radius,cx+radius,cy+radius)
+ rimStroke.addColorStop(0,'rgba(232,200,140,0.55)')
+ rimStroke.addColorStop(0.5,'rgba(180,210,220,0.35)')
+ rimStroke.addColorStop(1,'rgba(120,90,60,0.4)')
  ctx.beginPath();ctx.arc(cx,cy,radius,0,Math.PI*2)
- ctx.strokeStyle='#e8c16c55';ctx.lineWidth=2;ctx.stroke()
+ ctx.strokeStyle=rimStroke;ctx.lineWidth=2.2;ctx.stroke()
  ctx.restore()
- // Ground shadow under the sphere
- ctx.fillStyle='#00000055'
- ctx.beginPath();ctx.ellipse(cx,cy+radius*0.92,radius*0.62,radius*0.12,0,0,Math.PI*2);ctx.fill()
+ // Soft contact shadow
+ const shadow=ctx.createRadialGradient(cx,cy+radius*0.95,2,cx,cy+radius*0.95,radius*0.75)
+ shadow.addColorStop(0,'rgba(0,0,0,0.45)')
+ shadow.addColorStop(1,'rgba(0,0,0,0)')
+ ctx.fillStyle=shadow
+ ctx.beginPath();ctx.ellipse(cx,cy+radius*0.95,radius*0.68,radius*0.14,0,0,Math.PI*2);ctx.fill()
  if(globeState.spin&&!globeState.drag&&!globeState.pinch&&!reduce){
-  globeState.rotY+=0.0032
+  globeState.rotY+=0.0026
  }
 }
 function stopGlobeLoop(){
@@ -1419,6 +1533,71 @@ function bindGlobeOnce(){
  window.addEventListener('resize',()=>{if(view==='map')drawGlobeFrame()})
  globeState.ready=true
 }
+function geoQueryKey(x){
+ return [String(x?.name||'').trim().toLowerCase(),String(x?.area||'').trim().toLowerCase()].join('|')
+}
+function geocodeEndpoint(){
+ const meta=document.querySelector('meta[name=place-resolve]')
+ const value=(meta?.content||'').trim()
+ if(/^https?:\/\//i.test(value))return value.replace(/\/$/,'')+'/api/geocode'
+ if(value&&value!=='native')return '/api/geocode'
+ return ''
+}
+async function geocodeAddress(name='',area='',language='en'){
+ const label=[name,area].map(s=>String(s||'').trim()).filter(Boolean).join(', ')
+ if(!label)return ''
+ if(window.PlaceGeocode?.lookup){
+  try{
+   const hit=await withTimeout(window.PlaceGeocode.lookup({name,area,locale:language}),8000)
+   return normalizeCoords(hit?.coords||'')
+  }catch{return ''}
+ }
+ const endpoint=geocodeEndpoint()
+ if(endpoint){
+  try{
+   const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,area,locale:language}),signal:AbortSignal.timeout(8000)})
+   if(!response.ok)return ''
+   const data=await response.json()
+   return normalizeCoords(data?.coords||'')
+  }catch{return ''}
+ }
+ try{
+  const url=new URL('https://nominatim.openstreetmap.org/search')
+  url.searchParams.set('q',label)
+  url.searchParams.set('format','json')
+  url.searchParams.set('limit','1')
+  url.searchParams.set('accept-language',language||'en')
+  const response=await fetch(url,{headers:{Accept:'application/json'},signal:AbortSignal.timeout(8000),credentials:'omit'})
+  if(!response.ok)return ''
+  const [hit]=await response.json()
+  if(!hit)return ''
+  return normalizeCoords(`${hit.lat},${hit.lon}`)
+ }catch{return ''}
+}
+function persistCoords(place,coords){
+ const next=normalizeCoords(coords)
+ if(!place||!next||place.coords===next)return false
+ place.coords=next
+ try{localStorage.setItem(key,JSON.stringify(items))}catch{}
+ return true
+}
+async function backfillMissingCoords(rows){
+ const need=rows.filter(x=>!placeCoords(x)&& (x.name||x.area)&&!geoTried.has(geoQueryKey(x)))
+ if(!need.length||geoBusy)return false
+ geoBusy=true
+ let changed=false
+ try{
+  for(const place of need){
+   const mark=geoQueryKey(place)
+   geoTried.add(mark)
+   $('mapStatus').textContent=tr('定位中 {n} 处',{n:need.length})
+   const coords=await geocodeAddress(place.name,place.area,lang)
+   if(coords&&persistCoords(place,coords))changed=true
+   await new Promise(r=>setTimeout(r,1100))
+  }
+ }finally{geoBusy=false}
+ return changed
+}
 function syncGlobe(fit=false){
  if(view!=='map')return
  bindGlobeOnce()
@@ -1430,12 +1609,15 @@ function syncGlobe(fit=false){
   return {x,lat,lng,coords}
  }).filter(Boolean)
  const missing=rows.length-pinned.length
- $('mapStatus').textContent=pinned.length
+ const locating=geoBusy&&missing>0
+ $('mapStatus').textContent=locating
+  ?tr('正在定位收藏…')
+  :pinned.length
   ?(missing?tr('地球上 {n} 处 · 另有 {m} 处无坐标',{n:pinned.length,m:missing}):tr('地球上 {n} 处',{n:pinned.length}))
   +(pinned.length?' · '+tr('拖动旋转 · 捏合缩放'):'')
-  :tr('还没有可显示的坐标。收藏含 @纬度,经度 的地图链接，或从分享解析补全。')
- $('mapEmpty').hidden=!!pinned.length||!rows.length
- $('mapHint').textContent=tr('还没有可显示的坐标。收藏含 @纬度,经度 的地图链接，或从分享解析补全。')
+  :tr('还没有可显示的坐标。收藏含地址的地点后，地球会自动定位；也可保存带 @纬度,经度 的地图链接。')
+ $('mapEmpty').hidden=!!pinned.length||!rows.length||locating
+ $('mapHint').textContent=tr('还没有可显示的坐标。收藏含地址的地点后，地球会自动定位；也可保存带 @纬度,经度 的地图链接。')
  globeState.points=pinned
  if(fit||!globeState.fitted){
   focusGlobe(pinned)
@@ -1443,6 +1625,18 @@ function syncGlobe(fit=false){
  }
  hideGlobeTip()
  startGlobeLoop()
+ if(missing)void backfillMissingCoords(rows).then(changed=>{
+  if(view!=='map')return
+  if(changed){globeState.fitted=false;syncGlobe(true);return}
+  // Refresh status after failed/empty geocode attempts (avoid re-entering backfill).
+  const left=filteredRows().filter(x=>!placeCoords(x)).length
+  const have=globeState.points.length
+  $('mapStatus').textContent=have
+   ?(left?tr('地球上 {n} 处 · 另有 {m} 处无坐标',{n:have,m:left}):tr('地球上 {n} 处',{n:have}))
+   +(have?' · '+tr('拖动旋转 · 捏合缩放'):'')
+   :tr('还没有可显示的坐标。收藏含地址的地点后，地球会自动定位；也可保存带 @纬度,经度 的地图链接。')
+  $('mapEmpty').hidden=!!have||!filteredRows().length
+ })
 }
 function openGlobe(fit=false){
  if(fit)globeState.fitted=false
@@ -1867,7 +2061,15 @@ $('form').onsubmit=e=>{
  const coords=normalizeCoords(editing?.coords)||parsed.coords||coordsFromMapsUrl(url)||''
  const x={...(editing||{added:Date.now()}),name,url,cat:$('cat').selectedIndex,stage:$('status').selectedIndex,area:$('area').value.trim(),note:$('note').value.trim(),coords}
  if(url&&items.some(y=>y!==editing&&y.url===url))return alert(tr('这个链接已经收藏过啦'))
- if(commit([x,...items.filter(y=>y!==editing)]))$('sheet').close()
+ if(commit([x,...items.filter(y=>y!==editing)])){
+  $('sheet').close()
+  if(!placeCoords(x)&&(x.name||x.area)){
+   geoTried.delete(geoQueryKey(x))
+   void geocodeAddress(x.name,x.area,lang).then(found=>{
+    if(found&&persistCoords(x,found)&&view==='map'){globeState.fitted=false;syncGlobe(true)}
+   })
+  }
+ }
 }
 $('remove').onclick=()=>{if(confirm(tr('删除这个地点？'))&&commit(items.filter(x=>x!==editing)))$('sheet').close()}
 $('close').onclick=()=>$('sheet').close()
