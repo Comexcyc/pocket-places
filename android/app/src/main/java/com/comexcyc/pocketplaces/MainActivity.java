@@ -76,6 +76,25 @@ public class MainActivity extends Activity {
                     });
                 }, "place-resolve").start();
             }
+            @JavascriptInterface public void reviews(String id, String dataId, String name, String area, String locale) {
+                final String lang = (locale == null || locale.isBlank())
+                    ? getResources().getConfiguration().getLocales().get(0).toLanguageTag()
+                    : locale;
+                final String resolveId = id == null ? "" : id;
+                new Thread(() -> {
+                    String json = "{\"reviews\":[],\"tripadvisor\":[],\"yelp\":[]}";
+                    try {
+                        json = PlaceResolver.onlineReviews(dataId, name, area, lang);
+                    } catch (Throwable ignored) {}
+                    final String payload = json == null || json.isEmpty()
+                        ? "{\"reviews\":[],\"tripadvisor\":[],\"yelp\":[]}" : json;
+                    runOnUiThread(() -> {
+                        if (view == null) return;
+                        view.evaluateJavascript(
+                            "window.placeResolveDone(" + JSONObject.quote(resolveId) + "," + payload + ",null)", null);
+                    });
+                }, "place-reviews").start();
+            }
         }, "PlaceResolveBridge");
         view.setWebChromeClient(new WebChromeClient() {
             @Override public boolean onShowFileChooser(WebView web, ValueCallback<Uri[]> callback,
@@ -104,9 +123,16 @@ public class MainActivity extends Activity {
                     deliver();
                     return;
                 }
+                final boolean hasSerp = BuildConfig.SERPAPI_KEY != null
+                    && !BuildConfig.SERPAPI_KEY.trim().isEmpty()
+                    && !BuildConfig.SERPAPI_KEY.contains("paste-your");
                 w.evaluateJavascript(
                     "if(document.head&&!document.querySelector('meta[name=place-resolve]')){" +
                     "var m=document.createElement('meta');m.name='place-resolve';m.content='native';document.head.appendChild(m);}" +
+                    (hasSerp
+                        ? "if(document.head&&!document.querySelector('meta[name=place-search]')){" +
+                          "var s=document.createElement('meta');s.name='place-search';s.content='serpapi';document.head.appendChild(s);}"
+                        : "") +
                     "window.__placeResolvePending=window.__placeResolvePending||{};" +
                     "window.placeResolveDone=function(id,result,error){var p=window.__placeResolvePending[id];if(!p)return;" +
                     "delete window.__placeResolvePending[id];clearTimeout(p.timer);" +
@@ -117,6 +143,14 @@ public class MainActivity extends Activity {
                     "delete window.__placeResolvePending[id];p.reject(new Error('timeout'));},14000);" +
                     "window.__placeResolvePending[id]={resolve:resolve,reject:reject,timer:timer};" +
                     "try{PlaceResolveBridge.lookup(id,String(text||''),String(url||''));}" +
+                    "catch(err){delete window.__placeResolvePending[id];clearTimeout(timer);reject(err);}" +
+                    "});}};" +
+                    "window.PlaceReviews={lookup:function(opts){opts=opts||{};return new Promise(function(resolve,reject){" +
+                    "var id=Math.random().toString(36).slice(2);" +
+                    "var timer=setTimeout(function(){var p=window.__placeResolvePending[id];if(!p)return;" +
+                    "delete window.__placeResolvePending[id];p.reject(new Error('timeout'));},16000);" +
+                    "window.__placeResolvePending[id]={resolve:resolve,reject:reject,timer:timer};" +
+                    "try{PlaceResolveBridge.reviews(id,String(opts.dataId||''),String(opts.name||''),String(opts.area||''),String(opts.locale||''));}" +
                     "catch(err){delete window.__placeResolvePending[id];clearTimeout(timer);reject(err);}" +
                     "});}};",
                     value -> {
