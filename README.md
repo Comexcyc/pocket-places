@@ -10,30 +10,21 @@
 
 ## 地点介绍与口碑
 
-翻面可阅读三张里斯本示例卡的中文摘记，标注日期和出处，内容为手工整理的快照。自建地点不套用示例评价。配置 **SERPAPI_KEY** 后，翻面在应用内显示 **Google Maps** 评价摘记，并尽量附带 **Tripadvisor / Yelp** 片段（同一密钥；有密钥时不以站外链接为主路径）。缺 `data_id` 时会先用店名+位置查 Maps 再拉评价。无密钥时点「查找百科介绍」查 Wikipedia，可选打开 Tripadvisor / Yelp 网页；不再默认跳到「店名 + reviews」的 Google 网页搜索。同名分店仍可能对错地点。
+翻面可阅读三张里斯本示例卡的中文摘记，标注日期和出处，内容为手工整理的快照。自建地点不套用示例评价。有评价后端时，翻面在应用内显示 **Google Maps** 评价摘记，并尽量附带 **Tripadvisor / Yelp** 片段。缺 `data_id` 时会先用店名+位置查 Maps 再拉评价。无后端时点「查找百科介绍」查 Wikipedia，可选打开 Tripadvisor / Yelp 网页。同名分店仍可能对错地点。
 
-分享入库时会展开短链并补全店名、地址、分类；评价摘记走 **托管 Places API**（推荐）或构建时注入的 SerpAPI。翻面刷新时再拉 Tripadvisor / Yelp。**手机用户无需配置任何密钥。**
+分享入库时会展开短链并补全店名、地址、分类。**手机用户无需在 App 里填写任何 API 密钥。**
 
-### 发布者一次性配置（Yingcan）
+### 发布者只做一次（Yingcan）
 
-手机端默认不向用户要 `SERPAPI_KEY`。你任选一种方式（做一次即可）：
+我们无法替你注册 SerpAPI 账号。你在 [serpapi.com](https://serpapi.com/) 自行创建账户并复制 API key，然后：
 
-1. **托管代理（推荐，密钥不进安装包）**
-   - 在任意 HTTPS 主机上部署：`SERPAPI_KEY=… PLACE_API_PUBLIC=1 HOST=0.0.0.0 PORT=8080 node server.mjs`
-   - 可选：`POCKET_APP_TOKEN=…` 并在客户端请求头带 `X-Pocket-Token`
-   - 把该 HTTPS 根地址写入 **`PLACE_API_BASE`**（`ios/Secrets.plist` / `android/secrets.properties` 或 CI 环境变量），然后打 release 包
-   - 密钥只留在服务器环境变量；仓库里只提交公开的 API 地址也可以
+1. 把该 key 设到**服务器或 CI 环境变量** `SERPAPI_KEY`（不要写进 App 界面、不要提交进公开 git）  
+2. 启动托管 Places API：`SERPAPI_KEY=… PLACE_API_PUBLIC=1 npm run api`（或 `Dockerfile`）  
+3. 把 HTTPS 根地址写入客户端 **`PLACE_API_BASE`**（`ios/Secrets.plist` / `android/secrets.properties` / release CI）并打 release 包  
 
-2. **CI 构建时注入（无独立主机时）**  
-   在 GitHub Actions / Xcode Cloud 等设 `SERPAPI_KEY`，release 构建写进 `BuildConfig` / 环境变量。用户仍零配置，但密钥会在二进制里。
+之后手机用户零配置即可翻面看到评价。可选：在 [Cursor Apps → App Secrets](https://cursor.com/dashboard/apps/security/secrets) 填同名 `SERPAPI_KEY`，本地/托管 `server.mjs` 会读 `process.env.SERPAPI_KEY`。备选：无独立主机时，仅在 CI 注入 `SERPAPI_KEY` 打进二进制（密钥可被提取，不如托管代理）。
 
-| 端 | 发布者配置 |
-|----|------------|
-| **iOS** | `PLACE_API_BASE=https://…`（优先）或 CI `SERPAPI_KEY` |
-| **Android** | 同上（`android/secrets.properties` 已 gitignore） |
-| **Web / 代理** | `SERPAPI_KEY=… PLACE_API_PUBLIC=1 node server.mjs` |
-
-可选：网页端再设 `BRAVE_SEARCH_API_KEY` 作简介兜底。不要把真实密钥提交到仓库。查询不包含私人备注。
+可选：网页端再设 `BRAVE_SEARCH_API_KEY` 作简介兜底。查询不包含私人备注。
 
 ## 导入 Google Maps 收藏
 
@@ -48,8 +39,8 @@
 
 这是源码首版，iOS 已通过未签名编译，Android 尚未编译，双方均未真机验证。网页单独打开时支持粘贴，安装原生版本后才有系统分享入口。
 
-- **Android：** 先写好 `android/secrets.properties`（见上）。JDK 17、SDK 35、Gradle 8.11.1，在 `android/` 运行 `gradle :app:assembleDebug`，安装 debug APK。Google Maps → 分享 → 口袋好去处 → 打开应用：应 toast 后直接出现卡片（含地址；有密钥时翻面可见评价摘记）。
-- **iPhone：** 先在 `ios/Secrets.plist`（或 Scheme 环境变量）填入 `SERPAPI_KEY`。用 Xcode 打开 `ios/PocketPlaces.xcodeproj`，配置签名与 App Group（`Places.entitlements` 与 Swift 中的 `group.com.comexcyc.pocketplaces` 保持一致）。装主应用后：地图分享 → 打开口袋好去处 → 零填表入库。仅完全无法解析店名时才出表单。
+- **Android：** 发布者在 `android/secrets.properties` 写好 `PLACE_API_BASE`（见上）。JDK 17、SDK 35、Gradle 8.11.1，在 `android/` 运行 `gradle :app:assembleDebug`，安装 debug APK。Google Maps → 分享 → 口袋好去处 → 打开应用：应 toast 后直接出现卡片（含地址；有 Places API 时翻面可见评价摘记）。
+- **iPhone：** 发布者在 `ios/Secrets.plist` 写好 `PLACE_API_BASE`。用 Xcode 打开 `ios/PocketPlaces.xcodeproj`，配置签名与 App Group（`Places.entitlements` 与 Swift 中的 `group.com.comexcyc.pocketplaces` 保持一致）。装主应用后：地图分享 → 打开口袋好去处 → 零填表入库。仅完全无法解析店名时才出表单。
 - 两端共享 `web/index.html`。收藏在各自 WebView 本地；卸载/清数据会丢。点地图链接交系统打开。
 
 ## 验证

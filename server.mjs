@@ -723,10 +723,16 @@ if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
  const port=Number(process.env.PORT)||8413
  const host=process.env.HOST||(process.env.PLACE_API_PUBLIC==='1'?'0.0.0.0':'127.0.0.1')
  const publicApi=process.env.PLACE_API_PUBLIC==='1'
- localApp(process.env.BRAVE_SEARCH_API_KEY,process.env.SERPAPI_KEY,{
+ // Cursor App Secrets / CI / shell: SERPAPI_KEY from the environment only — never bake into client UI.
+ const serpKey=String(process.env.SERPAPI_KEY||'').trim()
+ const braveKey=String(process.env.BRAVE_SEARCH_API_KEY||'').trim()
+ if(publicApi&&!serpKey){
+  console.warn('PLACE_API_PUBLIC=1 but SERPAPI_KEY is empty — /api/places will return 503 until the key is set (serpapi.com → env / Cursor App Secrets).')
+ }
+ localApp(braveKey,serpKey,{
   publicApi,
-  appToken:process.env.POCKET_APP_TOKEN||''
+  appToken:String(process.env.POCKET_APP_TOKEN||'').trim()
  }).listen(port,host,()=>{
-  console.log(`Pocket Places API on http://${host}:${port}/ (public=${publicApi}, reviews=${!!process.env.SERPAPI_KEY})`)
+  console.log(`Pocket Places API on http://${host}:${port}/ (public=${publicApi}, reviews=${!!serpKey})`)
  })
 }
