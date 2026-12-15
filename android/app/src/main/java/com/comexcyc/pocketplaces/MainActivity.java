@@ -114,7 +114,7 @@ public class MainActivity extends Activity {
                     "window.PlaceResolve={lookup:function(text,url){return new Promise(function(resolve,reject){" +
                     "var id=Math.random().toString(36).slice(2);" +
                     "var timer=setTimeout(function(){var p=window.__placeResolvePending[id];if(!p)return;" +
-                    "delete window.__placeResolvePending[id];p.reject(new Error('timeout'));},8000);" +
+                    "delete window.__placeResolvePending[id];p.reject(new Error('timeout'));},14000);" +
                     "window.__placeResolvePending[id]={resolve:resolve,reject:reject,timer:timer};" +
                     "try{PlaceResolveBridge.lookup(id,String(text||''),String(url||''));}" +
                     "catch(err){delete window.__placeResolvePending[id];clearTimeout(timer);reject(err);}" +

@@ -1,4 +1,13 @@
 plugins { id 'com.android.application' version '8.9.2' }
+
+def secrets = new Properties()
+def secretsFile = rootProject.file('secrets.properties')
+if (secretsFile.exists()) {
+    secretsFile.withInputStream { secrets.load(it) }
+}
+def serpKey = (secrets.getProperty('SERPAPI_KEY') ?: System.getenv('SERPAPI_KEY') ?: '')
+    .replace('\\', '\\\\').replace('"', '\\"')
+
 android {
     namespace 'com.comexcyc.pocketplaces'
     compileSdk 35
@@ -8,6 +17,10 @@ android {
         targetSdk 35
         versionCode 1
         versionName '0.1'
+        buildConfigField 'String', 'SERPAPI_KEY', "\"${serpKey}\""
+    }
+    buildFeatures {
+        buildConfig true
     }
     sourceSets.main.assets.srcDirs = ['../../web']
 }

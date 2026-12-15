@@ -59,25 +59,71 @@ export function detailsFromMapsUrl(raw){
  }catch{return {url:'',name:'',dataId:'',coords:''}}
 }
 
+export function scrubMapsTitle(raw=''){
+ return String(raw||'')
+  .replace(/&amp;/g,'&').replace(/&#39;/g,"'").replace(/&quot;/g,'"')
+  .replace(/\s*[-–—|·•]\s*Google Maps\s*$/i,'')
+  .replace(/\s*·\s*Google\s*$/i,'')
+  .replace(/\s+/g,' ')
+  .trim()
+}
+
+export function hintsFromMapsHtml(html=''){
+ const text=String(html||'').slice(0,180_000)
+ const refresh=text.match(/http-equiv=["']?refresh["'][^>]*content=["'][^"']*url=([^"'>\s]+)/i)||
+  text.match(/content=["'][^"']*url=([^"'>\s]+)["'][^>]*http-equiv=["']?refresh/i)
+ let redirect=''
+ if(refresh?.[1]){
+  try{redirect=decodeURIComponent(refresh[1].replace(/&amp;/g,'&'))}catch{redirect=refresh[1]}
+ }
+ const og=text.match(/property=["']og:title["'][^>]*content=["']([^"']+)["']/i)||
+  text.match(/content=["']([^"']+)["'][^>]*property=["']og:title["']/i)
+ const title=text.match(/<title[^>]*>([^<]+)<\/title>/i)
+ const name=scrubMapsTitle(og?.[1]||title?.[1]||'')
+ const dataId=(text.match(/0x[0-9a-f]+(?::|%3a)0x[0-9a-f]+/i)||[])[0]?.replace(/%3a/i,':')||''
+ const coords=(text.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/)||[])
+ return {redirect,name,dataId,coords:coords[1]?`${coords[1]},${coords[2]}`:''}
+}
+
 export async function expandMapsUrl(url,request=fetch){
  let current=String(url||'').trim()
- if(!current)return ''
+ if(!current)return {url:'',html:'',name:'',dataId:'',coords:''}
  let parsed
- try{parsed=new URL(current)}catch{return ''}
- if(!mapsHostOk(parsed.hostname,parsed.pathname))return ''
- if(!isShortMaps(parsed))return current
+ try{parsed=new URL(current)}catch{return {url:'',html:'',name:'',dataId:'',coords:''}}
+ if(!mapsHostOk(parsed.hostname,parsed.pathname))return {url:'',html:'',name:'',dataId:'',coords:''}
+ if(!isShortMaps(parsed)){
+  const details=detailsFromMapsUrl(current)
+  return {url:current,html:'',name:details.name,dataId:details.dataId,coords:details.coords}
+ }
  const response=await request(current,{
   method:'GET',
   redirect:'follow',
   signal:AbortSignal.timeout(6500),
   headers:{Accept:'text/html,application/xhtml+xml','User-Agent':'PocketPlaces/0.1'}
  })
- const final=response.url||current
+ let final=response.url||current
+ let html=''
+ try{html=await response.text()}catch{html=''}
+ html=String(html||'').slice(0,180_000)
+ const hints=hintsFromMapsHtml(html)
+ if(hints.redirect){
+  try{
+   const next=new URL(hints.redirect,final)
+   if(mapsHostOk(next.hostname,next.pathname))final=next.href
+  }catch{}
+ }
  try{
   const done=new URL(final)
-  if(!mapsHostOk(done.hostname,done.pathname))return current
-  return done.href
- }catch{return current}
+  if(!mapsHostOk(done.hostname,done.pathname))final=current
+ }catch{final=current}
+ const details=detailsFromMapsUrl(final)
+ return {
+  url:details.url||final,
+  html,
+  name:details.name||hints.name||'',
+  dataId:details.dataId||hints.dataId||'',
+  coords:details.coords||hints.coords||''
+ }
 }
 
 export async function mapsPlace(query,language,key,request=fetch,ll=''){
@@ -90,11 +136,14 @@ export async function mapsPlace(query,language,key,request=fetch,ll=''){
  const place=data.place_results||data.local_results?.[0]
  if(!place?.title)return null
  const category=[place.type,...(place.types||[])].filter(Boolean).join(' ')
+ const rating=typeof place.rating==='number'?place.rating:Number(place.rating)||0
  return {
   name:place.title,
   area:place.address||place.complete_address||'',
   category,
   dataId:place.data_id||'',
+  rating:rating||0,
+  intro:place.description||place.extensions?.["About"]?.[0]||'',
   url:place.gps_coordinates?`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place.title+' '+(place.address||''))}`:''
  }
 }
@@ -102,6 +151,24 @@ export async function mapsPlace(query,language,key,request=fetch,ll=''){
 export async function nominatimLookup({name='',coords='',language='en'}={},request=fetch){
  const headers={Accept:'application/json','User-Agent':'PocketPlaces/0.1'}
  const lang=language||'en'
+ // Prefer search-by-name when we already know the shop; reverse geocode is a fallback for nameless pins.
+ if(name){
+  const url=new URL('https://nominatim.openstreetmap.org/search')
+  url.searchParams.set('q',name)
+  url.searchParams.set('format','json')
+  url.searchParams.set('limit','1')
+  url.searchParams.set('accept-language',lang)
+  if(coords&&/^-?\d+\.\d+,-?\d+\.\d+$/.test(coords)){
+   const [lat,lon]=coords.split(',')
+   url.searchParams.set('viewbox',`${Number(lon)-0.02},${Number(lat)+0.02},${Number(lon)+0.02},${Number(lat)-0.02}`)
+   url.searchParams.set('bounded','0')
+  }
+  const response=await request(url,{headers,signal:AbortSignal.timeout(6500)})
+  if(response.ok){
+   const [hit]=await response.json()
+   if(hit?.display_name)return {name:hit.name||name,area:hit.display_name,category:hit.type||hit.class||''}
+  }
+ }
  if(coords&&/^-?\d+\.\d+,-?\d+\.\d+$/.test(coords)){
   const [lat,lon]=coords.split(',')
   const url=new URL('https://nominatim.openstreetmap.org/reverse')
@@ -116,49 +183,50 @@ export async function nominatimLookup({name='',coords='',language='en'}={},reque
   const placeName=data.name||data.address?.tourism||data.address?.amenity||data.address?.shop||''
   return area||placeName?{name:placeName,area,category:data.type||data.class||''}:null
  }
- if(!name)return null
- const url=new URL('https://nominatim.openstreetmap.org/search')
- url.searchParams.set('q',name)
- url.searchParams.set('format','json')
- url.searchParams.set('limit','1')
- url.searchParams.set('accept-language',lang)
- const response=await request(url,{headers,signal:AbortSignal.timeout(6500)})
- if(!response.ok)return null
- const [hit]=await response.json()
- if(!hit?.display_name)return null
- return {name:hit.name||name,area:hit.display_name,category:hit.type||hit.class||''}
+ return null
+}
+
+function emptyResolve(){
+ return {url:'',name:'',area:'',category:'',dataId:'',source:'',rating:0,intro:'',reviews:[]}
 }
 
 export async function resolveMapsShare({url='',text='',locale='en'}={},braveKey='',serpKey='',request=fetch){
  const seed=String(url||text||'').trim()
- if(!seed)return {url:'',name:'',area:'',category:'',dataId:'',source:''}
+ if(!seed)return emptyResolve()
  const token=seed.match(/https?:\/\/[^\s<>，。]+/i)?.[0]?.replace(/[.,;!）】]+$/,'')||''
- if(!token)return {url:'',name:'',area:'',category:'',dataId:'',source:''}
- let expanded=''
- try{expanded=await expandMapsUrl(token,request)}catch{expanded=token}
- const fromUrl=detailsFromMapsUrl(expanded||token)
- if(!fromUrl.url){
+ if(!token)return emptyResolve()
+ let expanded={url:'',html:'',name:'',dataId:'',coords:''}
+ try{expanded=await expandMapsUrl(token,request)}catch{
+  expanded={url:token,html:'',name:'',dataId:'',coords:''}
+ }
+ const fromUrl=detailsFromMapsUrl(expanded.url||token)
+ if(!fromUrl.url&&!expanded.url){
   try{
    const u=new URL(token)
-   if(!mapsHostOk(u.hostname,u.pathname))return {url:'',name:'',area:'',category:'',dataId:'',source:''}
-  }catch{return {url:'',name:'',area:'',category:'',dataId:'',source:''}}
+   if(!mapsHostOk(u.hostname,u.pathname))return emptyResolve()
+  }catch{return emptyResolve()}
  }
  const language=typeof locale==='string'&&/^[a-z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$/.test(locale)?locale.split('-')[0]:'en'
- let name=fromUrl.name,area='',category='',dataId=fromUrl.dataId,source=fromUrl.name?'url':''
- const query=name||expanded||token
+ let name=fromUrl.name||expanded.name||''
+ let area='',category='',dataId=fromUrl.dataId||expanded.dataId||'',source=name?'url':''
+ let rating=0,intro='',reviews=[]
+ const coords=fromUrl.coords||expanded.coords||''
+ const query=name||expanded.url||token
  if(serpKey){
   try{
-   const hit=await mapsPlace(query,language,serpKey,request,fromUrl.coords)
+   const hit=await mapsPlace(query,language,serpKey,request,coords)
    if(hit){
     name=name||hit.name
     area=hit.area||area
     category=hit.category||category
     dataId=dataId||hit.dataId
+    rating=hit.rating||rating
+    intro=hit.intro||intro
     source=source||'serpapi'
    }
   }catch{}
  }
- if(braveKey&&(!name||!area||!category)){
+ if(braveKey&&(!name||!area||!category||!intro)){
   try{
    const preferred=searchLanguages[language]
    const rows=preferred?await search(query+(area?' '+area:''),false,braveKey,request,preferred).catch(()=>[]):[]
@@ -166,7 +234,7 @@ export async function resolveMapsShare({url='',text='',locale='en'}={},braveKey=
    const top=about[0]
    if(top){
     if(!name){
-     name=top.title.replace(/\s*[-–—|·].*$/,'').replace(/\s*[|].*$/,'').trim()
+     name=scrubMapsTitle(top.title.replace(/\s*[-–—|·].*$/,'').replace(/\s*[|].*$/,'').trim())
      source=source||'brave'
     }
     if(!area){
@@ -176,13 +244,14 @@ export async function resolveMapsShare({url='',text='',locale='en'}={},braveKey=
      if(addr)area=addr
     }
     if(!category)category=top.title+' '+top.description
+    if(!intro&&top.description)intro=top.description
     source=source||'brave'
    }
   }catch{}
  }
  if(!area||!name){
   try{
-   const geo=await nominatimLookup({name,coords:fromUrl.coords,language},request)
+   const geo=await nominatimLookup({name,coords,language},request)
    if(geo){
     name=name||geo.name
     area=area||geo.area
@@ -191,13 +260,21 @@ export async function resolveMapsShare({url='',text='',locale='en'}={},braveKey=
    }
   }catch{}
  }
+ if(serpKey&&dataId){
+  try{
+   reviews=await latestReviews(dataId,language,serpKey,request)
+  }catch{reviews=[]}
+ }
  return {
-  url:fromUrl.url||expanded||token,
+  url:fromUrl.url||expanded.url||token,
   name:name||'',
   area:area||'',
   category:category||'',
   dataId:dataId||'',
-  source:source||(fromUrl.url?'url':'')
+  source:source||(fromUrl.url||expanded.url?'url':''),
+  rating:rating||0,
+  intro:intro||'',
+  reviews
  }
 }
 

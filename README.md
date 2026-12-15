@@ -6,13 +6,21 @@
 
 下载并解压仓库，用 Chrome 打开 web/index.html。可以先点「试试 3 个示例地点」，或点「＋ 收藏地点」粘贴地图分享文字。点卡片翻面查看位置、分类、到访状态和收藏理由。背面可以编辑地点、打开地图，点「翻回」返回正面。支持系统减少动态效果设置。再次点选中的分类即可取消筛选。
 
-分类、状态、街区、收藏理由都可以编辑。分类数量随搜索和状态筛选更新。分类根据名称关键词推断，可手动改。纯短链接不会联网展开，请补上名称。仅对相同链接提示重复。
+分类、状态、街区、收藏理由都可以编辑。分类数量随搜索和状态筛选更新。分类根据名称关键词推断，可手动改。从 Google Maps 分享（或粘贴短链接）时，应用会展开链接并自动补全店名、地址与分类后直接收藏，默认「想去」；成功时不再打开手工表单。仅对相同链接提示重复。
 
 ## 地点介绍与口碑
 
 翻面可阅读三张里斯本示例卡的中文摘记，标注日期和出处，内容为手工整理的快照。自建地点不套用示例评价。网页、iOS 和 Android 打开卡片时不联网，点击「查找百科介绍」才会向 Wikipedia 查询名称与位置。也可以点链接在 Google 搜索近一个月的评价网页。搜索可能出现同名分店，网页时间不等于评论时间。
 
-需要在卡内显示在线评价搜索摘要时，在本机的环境变量中配置 BRAVE_SEARCH_API_KEY，然后用 Node 22 运行 `node server.mjs` 并访问 http://127.0.0.1:8413/ 。仅该本地服务提供完整搜索，每次点击会向 Brave Search 请求介绍和近 31 天的评价相关网页，可能消耗额度。没有配置时使用基础版。密钥只放在服务端，切勿写进客户端或提交到仓库。查询不包含私人备注，不在本机保存返回的搜索摘要。各浏览器来源的收藏独立。
+分享入库时会展开短链并补全店名、地址、分类；有 **SERPAPI_KEY** 时还会写入评分、简介与最新评价（与网页 `server.mjs` 同一套 SerpAPI Maps / Reviews）。没有密钥时走 Nominatim + Wikipedia（免费）。**SERPAPI_KEY 是唯一需要你配置的密钥**（一次即可）：
+
+| 端 | 一次配置 |
+|----|----------|
+| **iOS** | 编辑 `ios/Secrets.plist` 的 `SERPAPI_KEY`，或在 Xcode Scheme → Run → Environment Variables 里设同名变量 |
+| **Android** | `cp android/secrets.properties.example android/secrets.properties`，填入 `SERPAPI_KEY=…`（该文件已 gitignore） |
+| **Web 本地服务** | 环境变量 `SERPAPI_KEY=… node server.mjs` → http://127.0.0.1:8413/ |
+
+可选：网页端再设 `BRAVE_SEARCH_API_KEY` 作简介兜底。不要把真实密钥提交到仓库。查询不包含私人备注。
 
 ## 导入 Google Maps 收藏
 
@@ -27,14 +35,17 @@
 
 这是源码首版，iOS 已通过未签名编译，Android 尚未编译，双方均未真机验证。网页单独打开时支持粘贴，安装原生版本后才有系统分享入口。
 
-- Android 用 JDK 17、Android SDK 35 和 Gradle 8.11.1，在 android 目录运行 `gradle :app:assembleDebug`，安装 app/build/outputs/apk/debug/app-debug.apk。Google Maps 选择地点 → 分享 → 口袋好去处 → 确认并保存。
-- iPhone 用 Xcode 打开 ios 目录的  PocketPlaces.xcodeproj。为两个 target 配置签名团队和同一个 App Group。按自己的开发者账号修改工程设置 中的 Bundle ID，以及 Places.entitlements 和两个 Swift 文件中的 group.com.comexcyc.pocketplaces。project.yml 供 XcodeGen 重新生成工程时使用，如使用请同步配置。安装主应用后，从地图分享至口袋好去处，再打开主应用确认待收地点。关闭表单会丢弃该条待收内容。
-- 两端共享 web/index.html。收藏存于各自的本地 WebView，网页预览与手机端之间没有同步。清理应用数据或卸载可能丢失收藏。点击地图会将链接或搜索词交给地图应用或浏览器。
+- **Android：** 先写好 `android/secrets.properties`（见上）。JDK 17、SDK 35、Gradle 8.11.1，在 `android/` 运行 `gradle :app:assembleDebug`，安装 debug APK。Google Maps → 分享 → 口袋好去处 → 打开应用：应 toast 后直接出现卡片（含地址；有密钥时翻面可见评价摘记）。
+- **iPhone：** 先在 `ios/Secrets.plist`（或 Scheme 环境变量）填入 `SERPAPI_KEY`。用 Xcode 打开 `ios/PocketPlaces.xcodeproj`，配置签名与 App Group（`Places.entitlements` 与 Swift 中的 `group.com.comexcyc.pocketplaces` 保持一致）。装主应用后：地图分享 → 打开口袋好去处 → 零填表入库。仅完全无法解析店名时才出表单。
+- 两端共享 `web/index.html`。收藏在各自 WebView 本地；卸载/清数据会丢。点地图链接交系统打开。
 
 ## 验证
 
-用 Node.js 22 运行 `node --test tests/core.test.cjs`。真机还需检查冷启动、运行中接收、连续分享、取消、重启后保留收藏和返回地图。
+1. `node --test tests/core.test.cjs`
+2. **真机（主路径）：** 配置 `SERPAPI_KEY` → 安装 debug 包 → 在 Google Maps 打开一家店 → 分享到口袋好去处 → 打开应用 → 约数秒内 toast「已联网补全并收藏」→ 列表出现卡片 → 翻面应有简介/评价（有密钥时）或至少有店名与地址
+3. 无密钥时：仍应自动收藏店名/地址（Nominatim），评价为空
+4. 另查冷启动收分享、连续分享、取消、重启后保留
 
 ## 语言和最新评价
 
-界面随浏览器或设备语言使用简体中文、英语、葡萄牙语或西班牙语，其他界面语言回退到英语。启用本地搜索服务后，翻面会按设备语言查询。Web 搜索没有同语言结果时会放开语言筛选。配置服务端 SERPAPI_KEY 后，含地点 data ID 的 Google Maps 链接可查询按时间排序的评价，优先使用可用译文，其次显示原文。短链接或没有地点 ID 的记录仍可通过搜索链接查看评价。原生应用当前使用百科和外部搜索入口，本地服务的卡内评价功能在网页端使用。
+界面随设备语言使用简体中文、英语、葡萄牙语或西班牙语。原生分享与网页服务在配置 **SERPAPI_KEY** 后都会按设备语言拉取 Maps 评价（译文优先）。无密钥时用 Nominatim + Wikipedia。
