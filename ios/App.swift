@@ -82,12 +82,32 @@ final class PocketScene: UIResponder, UIWindowSceneDelegate, WKNavigationDelegat
             }
           });
         }};
+        window.PlaceGeocode={lookup:function(opts){
+          opts=opts||{};
+          return new Promise(function(resolve,reject){
+            var id=Math.random().toString(36).slice(2);
+            var timer=setTimeout(function(){
+              var p=window.__placeResolvePending[id];if(!p)return;delete window.__placeResolvePending[id];
+              p.reject(new Error('timeout'));
+            },8000);
+            window.__placeResolvePending[id]={resolve:resolve,reject:reject,timer:timer};
+            try{
+              window.webkit.messageHandlers.placeGeocode.postMessage({
+                id:id,name:String(opts.name||''),area:String(opts.area||''),
+                locale:String(opts.locale||'')
+              });
+            }catch(err){
+              delete window.__placeResolvePending[id];clearTimeout(timer);reject(err);
+            }
+          });
+        }};
         """
         web.configuration.userContentController.addUserScript(
             WKUserScript(source: bridge, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         web.configuration.userContentController.add(self, name: "done")
         web.configuration.userContentController.add(self, name: "placeResolve")
         web.configuration.userContentController.add(self, name: "placeReviews")
+        web.configuration.userContentController.add(self, name: "placeGeocode")
         root.view.addSubview(web)
         web.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
@@ -153,6 +173,26 @@ final class PocketScene: UIResponder, UIWindowSceneDelegate, WKNavigationDelegat
                     payload = json
                 } else {
                     payload = "{\"reviews\":[],\"tripadvisor\":[],\"yelp\":[]}"
+                }
+                let script = "window.placeResolveDone(\(Self.jsString(id)),\(payload),null)"
+                await MainActor.run {
+                    web?.evaluateJavaScript(script, completionHandler: nil)
+                }
+            }
+            return
+        }
+        if message.name == "placeGeocode" {
+            let name = body["name"] as? String ?? ""
+            let area = body["area"] as? String ?? ""
+            let locale = body["locale"] as? String ?? language
+            Task.detached(priority: .userInitiated) { [weak web] in
+                let result = await MapsResolve.geocode(name: name, area: area, language: locale)
+                let payload: String
+                if let data = try? JSONSerialization.data(withJSONObject: result),
+                   let json = String(data: data, encoding: .utf8) {
+                    payload = json
+                } else {
+                    payload = "{\"coords\":\"\"}"
                 }
                 let script = "window.placeResolveDone(\(Self.jsString(id)),\(payload),null)"
                 await MainActor.run {
@@ -257,8 +297,8 @@ enum MapsResolve {
             }
         }
         if isConsentTitle(name) { name = "" }
-        if name.isEmpty || area.isEmpty {
-            if let geo = await nominatim(name: name, coords: coords, language: language) {
+        if name.isEmpty || area.isEmpty || coords.isEmpty {
+            if let geo = await nominatim(name: name, area: area, coords: coords, language: language) {
                 if name.isEmpty || isConsentTitle(name) {
                     if !isConsentTitle(geo.name) { name = geo.name }
                 }
@@ -827,10 +867,16 @@ enum MapsResolve {
         var coords = ""
     }
 
-    nonisolated private static func nominatim(name: String, coords: String, language: String) async -> Geo? {
-        if !name.isEmpty {
+    nonisolated static func geocode(name: String, area: String, language: String) async -> [String: Any] {
+        let geo = await nominatim(name: name, area: area, coords: "", language: language)
+        return ["coords": geo?.coords ?? "", "name": geo?.name ?? name, "area": geo?.area ?? area]
+    }
+
+    nonisolated private static func nominatim(name: String, area: String = "", coords: String, language: String) async -> Geo? {
+        let query = [name, area].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.joined(separator: ", ")
+        if !query.isEmpty {
             var components = URLComponents(string: "https://nominatim.openstreetmap.org/search")!
-            var items = [URLQueryItem(name: "q", value: name),
+            var items = [URLQueryItem(name: "q", value: query),
                          URLQueryItem(name: "format", value: "json"),
                          URLQueryItem(name: "limit", value: "1"),
                          URLQueryItem(name: "accept-language", value: language)]

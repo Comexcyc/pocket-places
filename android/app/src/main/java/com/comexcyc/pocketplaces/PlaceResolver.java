@@ -120,8 +120,9 @@ final class PlaceResolver {
                 out.put("name", "");
             }
             area = out.optString("area", "");
-            if (name.isEmpty() || area.isEmpty()) {
-                JSONObject geo = nominatim(name, coords, language == null || language.isBlank() ? "en" : language);
+            coords = out.optString("coords", "");
+            if (name.isEmpty() || area.isEmpty() || coords.isEmpty()) {
+                JSONObject geo = nominatim(name, area, coords, language == null || language.isBlank() ? "en" : language);
                 if (geo != null) {
                     if (name.isEmpty() || isConsentTitle(name)) {
                         String geoName = geo.optString("name", "");
@@ -694,10 +695,34 @@ final class PlaceResolver {
         if (coords.find()) out.put("coords", coords.group(1) + "," + coords.group(2));
     }
 
-    private static JSONObject nominatim(String name, String coords, String language) throws Exception {
-        if (name != null && !name.trim().isEmpty()) {
+    static String geocode(String name, String area, String language) {
+        try {
+            JSONObject geo = nominatim(
+                name == null ? "" : name,
+                area == null ? "" : area,
+                "",
+                language == null || language.isBlank() ? "en" : language
+            );
+            if (geo == null) return new JSONObject().put("coords", "").toString();
+            return new JSONObject()
+                .put("coords", geo.optString("coords", ""))
+                .put("name", geo.optString("name", name == null ? "" : name))
+                .put("area", geo.optString("area", area == null ? "" : area))
+                .toString();
+        } catch (Exception e) {
+            return "{\"coords\":\"\"}";
+        }
+    }
+
+    private static JSONObject nominatim(String name, String area, String coords, String language) throws Exception {
+        String query = "";
+        if (name != null && !name.trim().isEmpty()) query = name.trim();
+        if (area != null && !area.trim().isEmpty()) {
+            query = query.isEmpty() ? area.trim() : query + ", " + area.trim();
+        }
+        if (!query.isEmpty()) {
             String endpoint = "https://nominatim.openstreetmap.org/search?format=json&limit=1&q=" +
-                URLEncoder.encode(name, StandardCharsets.UTF_8) + "&accept-language=" +
+                URLEncoder.encode(query, StandardCharsets.UTF_8) + "&accept-language=" +
                 URLEncoder.encode(language, StandardCharsets.UTF_8);
             if (coords != null && coords.matches("^-?\\d+\\.\\d+,-?\\d+\\.\\d+$")) {
                 String[] parts = coords.split(",");
@@ -714,7 +739,7 @@ final class PlaceResolver {
                 String lon = hit.optString("lon", "");
                 if (!lat.isEmpty() && !lon.isEmpty()) hitCoords = lat + "," + lon;
                 return new JSONObject()
-                    .put("name", hit.optString("name", name))
+                    .put("name", hit.optString("name", name == null ? query : name))
                     .put("area", hit.optString("display_name", ""))
                     .put("category", hit.optString("type", hit.optString("class", "")))
                     .put("coords", hitCoords);

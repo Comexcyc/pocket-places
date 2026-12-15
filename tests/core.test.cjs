@@ -102,10 +102,38 @@ test('nominatimLookup prefers name search over reverse geocode',async()=>{
  const hit=await nominatimLookup({name:'Cafe Rio',coords:'38.72,-9.14',language:'en'},async url=>{
   assert.match(String(url),/nominatim\.openstreetmap\.org\/search/)
   assert.match(String(url),/viewbox=/)
-  return Response.json([{display_name:'Rua da Prata 52, Lisboa',name:'Cafe Rio',type:'cafe'}])
+  return Response.json([{display_name:'Rua da Prata 52, Lisboa',name:'Cafe Rio',type:'cafe',lat:'38.71',lon:'-9.14'}])
  })
  assert.equal(hit.name,'Cafe Rio')
  assert.equal(hit.area,'Rua da Prata 52, Lisboa')
+ assert.equal(hit.coords,'38.71,-9.14')
+})
+test('nominatimLookup and geocodePlace use name+area when coords missing',async()=>{
+ const {nominatimLookup,geocodePlace}=await import('../server.mjs')
+ const hit=await nominatimLookup({name:'Manteigaria',area:'Lisboa',language:'pt'},async url=>{
+  assert.match(String(url),/nominatim\.openstreetmap\.org\/search/)
+  assert.equal(new URL(String(url)).searchParams.get('q'),'Manteigaria, Lisboa')
+  return Response.json([{display_name:'Rua do Loreto 2, Lisboa',name:'Manteigaria',type:'bakery',lat:'38.71075',lon:'-9.14412'}])
+ })
+ assert.equal(hit.coords,'38.71075,-9.14412')
+ const geo=await geocodePlace({name:'Time Out Market',area:'Lisboa',language:'en'},async url=>{
+  assert.match(String(url),/search/)
+  assert.equal(new URL(String(url)).searchParams.get('q'),'Time Out Market, Lisboa')
+  return Response.json([{display_name:'Lisboa',name:'Time Out Market',lat:'38.707',lon:'-9.145'}])
+ })
+ assert.equal(geo.coords,'38.707,-9.145')
+})
+test('resolveMapsShare geocodes when name and area exist but coords do not',async()=>{
+ const {resolveMapsShare}=await import('../server.mjs')
+ const short='https://maps.app.goo.gl/xyz'
+ const long='https://www.google.com/maps/place/Cafe+Rio'
+ const resolved=await resolveMapsShare({url:short,text:'Cafe Rio\nLisboa\n'+short,locale:'en'},'','',async(url)=>{
+  if(String(url).includes('maps.app.goo.gl'))return {url:long,ok:true,text:async()=>'<title>Cafe Rio - Google Maps</title>'}
+  assert.match(String(url),/nominatim\.openstreetmap\.org\/search/)
+  return Response.json([{display_name:'Rua da Prata 52, Lisboa',name:'Cafe Rio',type:'cafe',lat:'38.71',lon:'-9.14'}])
+ })
+ assert.equal(resolved.name,'Cafe Rio')
+ assert.equal(resolved.coords,'38.71,-9.14')
 })
 test('expandMapsUrl recovers name from HTML when final URL is nameless',async()=>{
  const {expandMapsUrl}=await import('../server.mjs')
