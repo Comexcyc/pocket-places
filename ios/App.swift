@@ -63,11 +63,31 @@ final class PocketScene: UIResponder, UIWindowSceneDelegate, WKNavigationDelegat
             }
           });
         }};
+        window.PlaceReviews={lookup:function(opts){
+          opts=opts||{};
+          return new Promise(function(resolve,reject){
+            var id=Math.random().toString(36).slice(2);
+            var timer=setTimeout(function(){
+              var p=window.__placeResolvePending[id];if(!p)return;delete window.__placeResolvePending[id];
+              p.reject(new Error('timeout'));
+            },16000);
+            window.__placeResolvePending[id]={resolve:resolve,reject:reject,timer:timer};
+            try{
+              window.webkit.messageHandlers.placeReviews.postMessage({
+                id:id,dataId:String(opts.dataId||''),name:String(opts.name||''),
+                area:String(opts.area||''),locale:String(opts.locale||'')
+              });
+            }catch(err){
+              delete window.__placeResolvePending[id];clearTimeout(timer);reject(err);
+            }
+          });
+        }};
         """
         web.configuration.userContentController.addUserScript(
             WKUserScript(source: bridge, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         web.configuration.userContentController.add(self, name: "done")
         web.configuration.userContentController.add(self, name: "placeResolve")
+        web.configuration.userContentController.add(self, name: "placeReviews")
         root.view.addSubview(web)
         web.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
@@ -88,10 +108,16 @@ final class PocketScene: UIResponder, UIWindowSceneDelegate, WKNavigationDelegat
         // Page JS was rebuilt; allow pending .share files to be delivered again.
         deliveredShares.removeAll()
         drain()
+        let hasSerp = !AppSecrets.serpAPIKey.isEmpty
         webView.evaluateJavaScript("""
         if(document.head&&!document.querySelector('meta[name=place-resolve]')){
           var m=document.createElement('meta');m.name='place-resolve';m.content='native';document.head.appendChild(m);
         }
+        \(hasSerp ? """
+        if(document.head&&!document.querySelector('meta[name=place-search]')){
+          var s=document.createElement('meta');s.name='place-search';s.content='serpapi';document.head.appendChild(s);
+        }
+        """ : "")
         """)
     }
     func drain() {
@@ -111,11 +137,33 @@ final class PocketScene: UIResponder, UIWindowSceneDelegate, WKNavigationDelegat
             try? FileManager.default.removeItem(at: dir.appendingPathComponent(id))
             return
         }
-        guard message.name == "placeResolve", let body = message.body as? [String: Any],
+        guard let body = message.body as? [String: Any],
               let id = body["id"] as? String else { return }
+        let language = Locale.preferredLanguages.first ?? "en"
+        if message.name == "placeReviews" {
+            let dataId = body["dataId"] as? String ?? ""
+            let name = body["name"] as? String ?? ""
+            let area = body["area"] as? String ?? ""
+            let locale = body["locale"] as? String ?? language
+            Task.detached(priority: .userInitiated) { [weak web] in
+                let result = await MapsResolve.onlineReviews(dataId: dataId, name: name, area: area, language: locale)
+                let payload: String
+                if let data = try? JSONSerialization.data(withJSONObject: result),
+                   let json = String(data: data, encoding: .utf8) {
+                    payload = json
+                } else {
+                    payload = "{\"reviews\":[],\"tripadvisor\":[],\"yelp\":[]}"
+                }
+                let script = "window.placeResolveDone(\(Self.jsString(id)),\(payload),null)"
+                await MainActor.run {
+                    web?.evaluateJavaScript(script, completionHandler: nil)
+                }
+            }
+            return
+        }
+        guard message.name == "placeResolve" else { return }
         let text = body["text"] as? String ?? ""
         let url = body["url"] as? String ?? ""
-        let language = Locale.preferredLanguages.first ?? "en"
         Task.detached(priority: .userInitiated) { [weak web] in
             let result = await MapsResolve.lookup(text: text, url: url, language: language)
             let payload: String
@@ -334,9 +382,155 @@ enum MapsResolve {
                     "date": (review["iso_date"] as? String) ?? (review["date"] as? String) ?? "",
                     "rating": ratingValue,
                     "original": original ?? "",
-                    "text": text
+                    "text": text,
+                    "source": "google_maps"
                 ])
                 if out.count >= 5 { break }
+            }
+            return out
+        } catch {
+            return []
+        }
+    }
+
+    nonisolated static func onlineReviews(dataId: String, name: String, area: String, language: String) async -> [String: Any] {
+        let key = AppSecrets.serpAPIKey
+        let lang = language.split(separator: "-").first.map(String.init) ?? "en"
+        guard !key.isEmpty else {
+            return ["reviews": [] as [Any], "tripadvisor": [] as [Any], "yelp": [] as [Any]]
+        }
+        async let maps = serpReviews(dataId: dataId, language: lang, key: key)
+        async let tripadvisor = tripadvisorReviews(name: name, area: area, key: key)
+        async let yelp = yelpReviews(name: name, area: area, key: key)
+        return ["reviews": await maps, "tripadvisor": await tripadvisor, "yelp": await yelp]
+    }
+
+    nonisolated private static func titlesClose(_ a: String, _ b: String) -> Bool {
+        func norm(_ value: String) -> String {
+            value.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+                .replacingOccurrences(of: #"[^\p{L}\p{N}]+"#, with: " ", options: .regularExpression)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        let left = norm(a), right = norm(b)
+        guard !left.isEmpty, !right.isEmpty else { return false }
+        return left == right || left.hasPrefix(right + " ") || right.hasPrefix(left + " ")
+            || left.contains(right) || right.contains(left)
+    }
+
+    nonisolated private static func tripadvisorReviews(name: String, area: String, key: String) async -> [[String: Any]] {
+        let query = [name, area].filter { !$0.isEmpty }.joined(separator: " ")
+        guard !key.isEmpty, !query.isEmpty else { return [] }
+        var search = URLComponents(string: "https://serpapi.com/search.json")!
+        search.queryItems = [
+            URLQueryItem(name: "engine", value: "tripadvisor"),
+            URLQueryItem(name: "q", value: query),
+            URLQueryItem(name: "ssrc", value: "a"),
+            URLQueryItem(name: "limit", value: "8"),
+            URLQueryItem(name: "api_key", value: key)
+        ]
+        guard let searchURL = search.url else { return [] }
+        do {
+            let (data, response) = try await session.data(for: URLRequest(url: searchURL))
+            guard (response as? HTTPURLResponse)?.statusCode == 200,
+                  let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let places = json["places"] as? [[String: Any]] else { return [] }
+            let ranked = places.filter { place in
+                let type = place["place_type"] as? String ?? ""
+                return place["place_id"] != nil && type != "GEO" && type != "ATTRACTION_PRODUCT"
+            }
+            let pick = ranked.first(where: { titlesClose(($0["title"] as? String) ?? "", name) }) ?? ranked.first
+            guard let pick, let placeId = pick["place_id"] else { return [] }
+            var reviewsReq = URLComponents(string: "https://serpapi.com/search.json")!
+            reviewsReq.queryItems = [
+                URLQueryItem(name: "engine", value: "tripadvisor_reviews"),
+                URLQueryItem(name: "place_id", value: "\(placeId)"),
+                URLQueryItem(name: "sort_by", value: "most_recent"),
+                URLQueryItem(name: "limit", value: "5"),
+                URLQueryItem(name: "api_key", value: key)
+            ]
+            guard let reviewsURL = reviewsReq.url else { return [] }
+            let (reviewData, reviewResponse) = try await session.data(for: URLRequest(url: reviewsURL))
+            guard (reviewResponse as? HTTPURLResponse)?.statusCode == 200,
+                  let reviewJSON = try JSONSerialization.jsonObject(with: reviewData) as? [String: Any],
+                  let rows = reviewJSON["reviews"] as? [[String: Any]] else { return [] }
+            var out: [[String: Any]] = []
+            for review in rows.prefix(8) {
+                let user = review["user"] as? [String: Any]
+                let snippet = (review["snippet"] as? String)
+                    ?? [review["title"] as? String, review["text"] as? String].compactMap { $0 }.joined(separator: " — ")
+                let text = snippet.trimmingCharacters(in: .whitespacesAndNewlines)
+                if text.isEmpty { continue }
+                let ratingValue: Double
+                if let number = review["rating"] as? Double { ratingValue = number }
+                else if let number = review["rating"] as? Int { ratingValue = Double(number) }
+                else { ratingValue = 0 }
+                out.append([
+                    "author": (user?["username"] as? String) ?? (user?["name"] as? String) ?? "",
+                    "date": (review["date"] as? String) ?? "",
+                    "rating": ratingValue,
+                    "text": text,
+                    "source": "tripadvisor"
+                ])
+                if out.count >= 3 { break }
+            }
+            return out
+        } catch {
+            return []
+        }
+    }
+
+    nonisolated private static func yelpReviews(name: String, area: String, key: String) async -> [[String: Any]] {
+        guard !key.isEmpty, !name.isEmpty, !area.isEmpty else { return [] }
+        var search = URLComponents(string: "https://serpapi.com/search.json")!
+        search.queryItems = [
+            URLQueryItem(name: "engine", value: "yelp"),
+            URLQueryItem(name: "find_desc", value: name),
+            URLQueryItem(name: "find_loc", value: area),
+            URLQueryItem(name: "api_key", value: key)
+        ]
+        guard let searchURL = search.url else { return [] }
+        do {
+            let (data, response) = try await session.data(for: URLRequest(url: searchURL))
+            guard (response as? HTTPURLResponse)?.statusCode == 200,
+                  let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let rows = json["organic_results"] as? [[String: Any]] else { return [] }
+            let pick = rows.first(where: {
+                titlesClose(($0["title"] as? String) ?? "", name) && (($0["place_ids"] as? [Any])?.isEmpty == false)
+            }) ?? rows.first(where: { (($0["place_ids"] as? [Any])?.isEmpty == false) })
+            guard let placeIds = pick?["place_ids"] as? [Any], let first = placeIds.first else { return [] }
+            let placeId = "\(first)"
+            var reviewsReq = URLComponents(string: "https://serpapi.com/search.json")!
+            reviewsReq.queryItems = [
+                URLQueryItem(name: "engine", value: "yelp_reviews"),
+                URLQueryItem(name: "place_id", value: placeId),
+                URLQueryItem(name: "sortby", value: "date_desc"),
+                URLQueryItem(name: "num", value: "5"),
+                URLQueryItem(name: "api_key", value: key)
+            ]
+            guard let reviewsURL = reviewsReq.url else { return [] }
+            let (reviewData, reviewResponse) = try await session.data(for: URLRequest(url: reviewsURL))
+            guard (reviewResponse as? HTTPURLResponse)?.statusCode == 200,
+                  let reviewJSON = try JSONSerialization.jsonObject(with: reviewData) as? [String: Any],
+                  let reviews = reviewJSON["reviews"] as? [[String: Any]] else { return [] }
+            var out: [[String: Any]] = []
+            for review in reviews.prefix(8) {
+                let comment = review["comment"] as? [String: Any]
+                let text = ((comment?["text"] as? String) ?? (review["snippet"] as? String) ?? (review["text"] as? String) ?? "")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                if text.isEmpty { continue }
+                let user = review["user"] as? [String: Any]
+                let ratingValue: Double
+                if let number = review["rating"] as? Double { ratingValue = number }
+                else if let number = review["rating"] as? Int { ratingValue = Double(number) }
+                else { ratingValue = 0 }
+                out.append([
+                    "author": (user?["name"] as? String) ?? "",
+                    "date": (review["date"] as? String) ?? "",
+                    "rating": ratingValue,
+                    "text": text,
+                    "source": "yelp"
+                ])
+                if out.count >= 3 { break }
             }
             return out
         } catch {

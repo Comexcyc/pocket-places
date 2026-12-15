@@ -22,6 +22,24 @@ final class PlaceResolver {
 
     private PlaceResolver() {}
 
+    static String onlineReviews(String dataId, String name, String area, String language) {
+        JSONObject out = new JSONObject();
+        try {
+            out.put("reviews", new JSONArray());
+            out.put("tripadvisor", new JSONArray());
+            out.put("yelp", new JSONArray());
+            String serpKey = BuildConfig.SERPAPI_KEY == null ? "" : BuildConfig.SERPAPI_KEY.trim();
+            if (serpKey.isEmpty() || serpKey.contains("paste-your")) return out.toString();
+            String lang = (language == null || language.isBlank()) ? "en" : language.split("-")[0];
+            if (dataId != null && dataId.matches("(?i)0x[0-9a-f]+:0x[0-9a-f]+")) {
+                out.put("reviews", serpReviews(dataId, lang, serpKey));
+            }
+            out.put("tripadvisor", tripadvisorReviews(name, area, serpKey));
+            out.put("yelp", yelpReviews(name, area, serpKey));
+        } catch (Exception ignored) {}
+        return out.toString();
+    }
+
     static String lookup(String text, String url, String language) {
         JSONObject out = empty();
         try {
@@ -202,7 +220,122 @@ final class PlaceResolver {
                     .put("date", review.optString("iso_date", review.optString("date", "")))
                     .put("rating", review.optDouble("rating", 0))
                     .put("original", original)
-                    .put("text", text));
+                    .put("text", text)
+                    .put("source", "google_maps"));
+            }
+        } catch (Exception ignored) {}
+        return out;
+    }
+
+    private static boolean titlesClose(String a, String b) {
+        String left = normalizeTitle(a), right = normalizeTitle(b);
+        if (left.isEmpty() || right.isEmpty()) return false;
+        return left.equals(right) || left.startsWith(right + " ") || right.startsWith(left + " ")
+            || left.contains(right) || right.contains(left);
+    }
+
+    private static String normalizeTitle(String value) {
+        if (value == null) return "";
+        String n = java.text.Normalizer.normalize(value, java.text.Normalizer.Form.NFD)
+            .replaceAll("\\p{M}+", "")
+            .toLowerCase(Locale.ROOT)
+            .replaceAll("[^\\p{L}\\p{N}]+", " ")
+            .trim();
+        return n.replaceAll("\\s+", " ");
+    }
+
+    private static JSONArray tripadvisorReviews(String name, String area, String key) {
+        JSONArray out = new JSONArray();
+        try {
+            if (name == null || name.trim().isEmpty()) return out;
+            String query = (area == null || area.isBlank()) ? name.trim() : (name.trim() + " " + area.trim());
+            String search = "https://serpapi.com/search.json?engine=tripadvisor&q=" +
+                URLEncoder.encode(query, StandardCharsets.UTF_8) +
+                "&ssrc=a&limit=8&api_key=" + URLEncoder.encode(key, StandardCharsets.UTF_8);
+            JSONObject found = httpJson(search);
+            if (found == null) return out;
+            JSONArray places = found.optJSONArray("places");
+            if (places == null) return out;
+            JSONObject pick = null;
+            for (int i = 0; i < places.length(); i++) {
+                JSONObject place = places.getJSONObject(i);
+                String type = place.optString("place_type", "");
+                if (!place.has("place_id") || "GEO".equals(type) || "ATTRACTION_PRODUCT".equals(type)) continue;
+                if (titlesClose(place.optString("title"), name)) { pick = place; break; }
+                if (pick == null) pick = place;
+            }
+            if (pick == null) return out;
+            String reviewsUrl = "https://serpapi.com/search.json?engine=tripadvisor_reviews&place_id=" +
+                URLEncoder.encode(String.valueOf(pick.get("place_id")), StandardCharsets.UTF_8) +
+                "&sort_by=most_recent&limit=5&api_key=" + URLEncoder.encode(key, StandardCharsets.UTF_8);
+            JSONObject data = httpJson(reviewsUrl);
+            if (data == null) return out;
+            JSONArray rows = data.optJSONArray("reviews");
+            if (rows == null) return out;
+            for (int i = 0; i < rows.length() && out.length() < 3; i++) {
+                JSONObject review = rows.getJSONObject(i);
+                String text = review.optString("snippet", "");
+                if (text.isEmpty()) {
+                    String title = review.optString("title", "");
+                    String body = review.optString("text", "");
+                    text = title.isEmpty() ? body : (body.isEmpty() ? title : title + " — " + body);
+                }
+                if (text.isEmpty()) continue;
+                JSONObject user = review.optJSONObject("user");
+                out.put(new JSONObject()
+                    .put("author", user == null ? "" : user.optString("username", user.optString("name", "")))
+                    .put("date", review.optString("date", ""))
+                    .put("rating", review.optDouble("rating", 0))
+                    .put("text", text)
+                    .put("source", "tripadvisor"));
+            }
+        } catch (Exception ignored) {}
+        return out;
+    }
+
+    private static JSONArray yelpReviews(String name, String area, String key) {
+        JSONArray out = new JSONArray();
+        try {
+            if (name == null || name.trim().isEmpty() || area == null || area.trim().isEmpty()) return out;
+            String search = "https://serpapi.com/search.json?engine=yelp&find_desc=" +
+                URLEncoder.encode(name.trim(), StandardCharsets.UTF_8) +
+                "&find_loc=" + URLEncoder.encode(area.trim(), StandardCharsets.UTF_8) +
+                "&api_key=" + URLEncoder.encode(key, StandardCharsets.UTF_8);
+            JSONObject found = httpJson(search);
+            if (found == null) return out;
+            JSONArray rows = found.optJSONArray("organic_results");
+            if (rows == null) return out;
+            String placeId = "";
+            for (int i = 0; i < rows.length(); i++) {
+                JSONObject row = rows.getJSONObject(i);
+                JSONArray ids = row.optJSONArray("place_ids");
+                if (ids == null || ids.length() == 0) continue;
+                if (titlesClose(row.optString("title"), name) || placeId.isEmpty()) {
+                    placeId = String.valueOf(ids.get(0));
+                    if (titlesClose(row.optString("title"), name)) break;
+                }
+            }
+            if (placeId.isEmpty()) return out;
+            String reviewsUrl = "https://serpapi.com/search.json?engine=yelp_reviews&place_id=" +
+                URLEncoder.encode(placeId, StandardCharsets.UTF_8) +
+                "&sortby=date_desc&num=5&api_key=" + URLEncoder.encode(key, StandardCharsets.UTF_8);
+            JSONObject data = httpJson(reviewsUrl);
+            if (data == null) return out;
+            JSONArray reviews = data.optJSONArray("reviews");
+            if (reviews == null) return out;
+            for (int i = 0; i < reviews.length() && out.length() < 3; i++) {
+                JSONObject review = reviews.getJSONObject(i);
+                JSONObject comment = review.optJSONObject("comment");
+                String text = comment == null ? "" : comment.optString("text", "");
+                if (text.isEmpty()) text = review.optString("snippet", review.optString("text", ""));
+                if (text.isEmpty()) continue;
+                JSONObject user = review.optJSONObject("user");
+                out.put(new JSONObject()
+                    .put("author", user == null ? "" : user.optString("name", ""))
+                    .put("date", review.optString("date", ""))
+                    .put("rating", review.optDouble("rating", 0))
+                    .put("text", text)
+                    .put("source", "yelp"));
             }
         } catch (Exception ignored) {}
         return out;

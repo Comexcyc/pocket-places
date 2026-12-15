@@ -249,21 +249,55 @@ test('sample notes are not used for a different branch or custom place',()=>{
  assert.equal(guideFor({...x,note:'my place'}),null)
  assert.equal(guideFor({...x,area:'Porto'}),null)
 })
-test('review query includes area and month filter but excludes notes',()=>{
- const [link]=searchLinks({name:'A & B',area:'Lisboa',note:'private'})
- const params=new URL(link).searchParams
- assert.equal(params.get('tbs'),'qdr:m')
- assert.equal(params.get('q'),'A & B Lisboa reviews 评价')
+test('searchLinks prefer Tripadvisor/Yelp over bare Google reviews search',()=>{
+ const links=searchLinks({name:'A & B',area:'Lisboa',note:'private'})
+ assert.match(links.tripadvisor,/tripadvisor\.com\/Search/)
+ assert.match(links.tripadvisor,/A\+%26\+B|A%20%26%20B|A \+ B/)
+ assert.match(links.yelp,/yelp\.com\/search/)
+ assert.match(links.about,/google\.com\/search/)
+ assert.equal(new URL(links.about).searchParams.get('q'),'A & B Lisboa')
+ assert.ok(!/reviews|avalia|reseñas|评价/i.test(new URL(links.about).searchParams.get('q')))
 })
-test('online search uses freshness only on review results',async()=>{
+test('onlineReviews returns Maps then Tripadvisor/Yelp snippets',async()=>{
+ const {onlineReviews}=await import('../server.mjs')
+ const pack=await onlineReviews({dataId:'0x1:0x2',name:'Cafe Rio',area:'Lisboa',language:'en'},'serp-key',async url=>{
+  const target=String(url)
+  if(/engine=google_maps_reviews/.test(target)){
+   return Response.json({reviews:[{user:{name:'Ada'},iso_date:'2026-12-01',rating:5,extracted_snippet:{original:'Great coffee',translated:'Great coffee'}}]})
+  }
+  if(/engine=tripadvisor_reviews/.test(target)){
+   return Response.json({reviews:[{user:{username:'Bo'},date:'2026-11-01',rating:4,snippet:'Lovely brunch'}]})
+  }
+  if(/engine=tripadvisor/.test(target)){
+   return Response.json({places:[{title:'Cafe Rio',place_id:99,place_type:'EATERY'}]})
+  }
+  if(/engine=yelp_reviews/.test(target)){
+   return Response.json({reviews:[{user:{name:'Cy'},date:'2026-10-01',rating:5,comment:{text:'Perfect espresso'}}]})
+  }
+  if(/engine=yelp/.test(target)){
+   return Response.json({organic_results:[{title:'Cafe Rio',place_ids:['abc123','cafe-rio-lisboa']}]})
+  }
+  throw new Error('unexpected '+target)
+ })
+ assert.equal(pack.reviews.length,1)
+ assert.equal(pack.reviews[0].source,'google_maps')
+ assert.equal(pack.tripadvisor.length,1)
+ assert.equal(pack.tripadvisor[0].source,'tripadvisor')
+ assert.equal(pack.yelp.length,1)
+ assert.equal(pack.yelp[0].source,'yelp')
+})
+test('yelpReviews skips when area is missing',async()=>{
+ const {yelpReviews}=await import('../server.mjs')
+ const rows=await yelpReviews('Cafe Rio','','serp-key',async()=>{throw new Error('should not fetch')})
+ assert.equal(rows.length,0)
+})
+test('online search about path does not require freshness',async()=>{
  const {search}=await import('../server.mjs')
- for(const recent of [true,false]){
-  const result=await search('Cafe',recent,'fixture',async url=>{
-   assert.equal(url.searchParams.get('freshness'),recent?'pm':null)
-   return Response.json({web:{results:[{title:'One',description:'Text',url:'https://example.com'},{title:'Other',description:'Text',url:'javascript:1'}]}})
-  })
-  assert.equal(result.length,1)
- }
+ const result=await search('Cafe',false,'fixture',async url=>{
+  assert.equal(url.searchParams.get('freshness'),null)
+  return Response.json({web:{results:[{title:'One',description:'Text',url:'https://example.com'},{title:'Other',description:'Text',url:'javascript:1'}]}})
+ })
+ assert.equal(result.length,1)
 })
 test('encyclopedia results must match the name instead of just the area',()=>{
  const {titleMatch}=new Function(scripts[0][1]+';return {titleMatch}')()
