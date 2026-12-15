@@ -82,13 +82,22 @@ final class PlaceResolver {
         conn.setInstanceFollowRedirects(true);
         conn.setRequestMethod("GET");
         conn.setRequestProperty("User-Agent", "PocketPlaces/0.1");
-        conn.setConnectTimeout(6500);
-        conn.setReadTimeout(6500);
-        conn.connect();
-        conn.getInputStream().close();
-        URL finalUrl = conn.getURL();
-        if (mapsHostOk(finalUrl.getHost(), finalUrl.getPath())) return finalUrl.toString();
-        return raw;
+        conn.setConnectTimeout(5000);
+        conn.setReadTimeout(5000);
+        try {
+            conn.connect();
+            // Drain a little so redirects settle, but never block the UI bridge on a huge body.
+            try (java.io.InputStream in = conn.getInputStream()) {
+                byte[] buf = new byte[2048];
+                int n, total = 0;
+                while ((n = in.read(buf)) >= 0 && (total += n) < 8192) { /* discard */ }
+            } catch (Exception ignored) {}
+            URL finalUrl = conn.getURL();
+            if (mapsHostOk(finalUrl.getHost(), finalUrl.getPath())) return finalUrl.toString();
+            return raw;
+        } finally {
+            conn.disconnect();
+        }
     }
 
     private static void fillFromUrl(JSONObject out, String raw) throws Exception {
@@ -143,33 +152,40 @@ final class PlaceResolver {
         conn.setRequestMethod("GET");
         conn.setRequestProperty("User-Agent", "PocketPlaces/0.1");
         conn.setRequestProperty("Accept", "application/json");
-        conn.setConnectTimeout(6500);
-        conn.setReadTimeout(6500);
-        if (conn.getResponseCode() != 200) return null;
-        String body = readBody(conn);
-        if (body.trim().startsWith("[")) {
-            JSONArray arr = new JSONArray(body);
-            if (arr.length() == 0) return null;
-            JSONObject hit = arr.getJSONObject(0);
+        conn.setConnectTimeout(5000);
+        conn.setReadTimeout(5000);
+        try {
+            if (conn.getResponseCode() != 200) return null;
+            String body = readBody(conn);
+            if (body.trim().startsWith("[")) {
+                JSONArray arr = new JSONArray(body);
+                if (arr.length() == 0) return null;
+                JSONObject hit = arr.getJSONObject(0);
+                return new JSONObject()
+                    .put("name", hit.optString("name", name))
+                    .put("area", hit.optString("display_name", ""))
+                    .put("category", hit.optString("type", hit.optString("class", "")));
+            }
+            JSONObject hit = new JSONObject(body);
+            String area = hit.optString("display_name", "");
+            if (area.isEmpty()) return null;
             return new JSONObject()
-                .put("name", hit.optString("name", name))
-                .put("area", hit.optString("display_name", ""))
+                .put("name", hit.optString("name", ""))
+                .put("area", area)
                 .put("category", hit.optString("type", hit.optString("class", "")));
+        } finally {
+            conn.disconnect();
         }
-        JSONObject hit = new JSONObject(body);
-        String area = hit.optString("display_name", "");
-        if (area.isEmpty()) return null;
-        return new JSONObject()
-            .put("name", hit.optString("name", ""))
-            .put("area", area)
-            .put("category", hit.optString("type", hit.optString("class", "")));
     }
 
     private static String readBody(HttpURLConnection conn) throws Exception {
         StringBuilder sb = new StringBuilder();
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
             String line;
-            while ((line = reader.readLine()) != null) sb.append(line);
+            while ((line = reader.readLine()) != null) {
+                sb.append(line);
+                if (sb.length() > 100_000) break;
+            }
         }
         return sb.toString();
     }

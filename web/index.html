@@ -1057,6 +1057,7 @@ function placeCard(x){
  return card
 }
 let enrichSeq=0
+const RESOLVE_MS=8000
 function canResolveShare(){
  return !!(window.PlaceResolve?.lookup||document.querySelector('meta[name=place-resolve]'))
 }
@@ -1067,19 +1068,28 @@ function resolveEndpoint(){
  if(value&&value!=='native')return '/api/resolve'
  return ''
 }
+function withTimeout(promise,ms){
+ return new Promise((resolve,reject)=>{
+  const timer=setTimeout(()=>reject(new Error('timeout')),ms)
+  promise.then(value=>{clearTimeout(timer);resolve(value)},error=>{clearTimeout(timer);reject(error)})
+ })
+}
 async function lookupShare(text,url=''){
- if(window.PlaceResolve?.lookup){
-  try{return await window.PlaceResolve.lookup(text,url||'')}catch{return null}
+ const run=async()=>{
+  if(window.PlaceResolve?.lookup){
+   try{return await window.PlaceResolve.lookup(text,url||'')}catch{return null}
+  }
+  const endpoint=resolveEndpoint()
+  if(!endpoint)return null
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),RESOLVE_MS)
+  try{
+   const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text,url,locale}),signal:controller.signal})
+   if(!response.ok)return null
+   return await response.json()
+  }catch{return null}
+  finally{clearTimeout(timer)}
  }
- const endpoint=resolveEndpoint()
- if(!endpoint)return null
- const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000)
- try{
-  const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text,url,locale}),signal:controller.signal})
-  if(!response.ok)return null
-  return await response.json()
- }catch{return null}
- finally{clearTimeout(timer)}
+ try{return await withTimeout(run(),RESOLVE_MS)}catch{return null}
 }
 function parseLink(){
  const raw=$('link').value.trim(),local=parseShare(raw)
@@ -1117,7 +1127,7 @@ function openSheet(x=null,raw=''){
  $('status').selectedIndex=x?.stage??0
  $('info').textContent=x?tr('修改后点「存进口袋」保存。'):tr('也可以直接输入名称。')
  if(raw)parseLink()
- $('sheet').showModal()
+ if(!$('sheet').open)$('sheet').showModal()
 }
 let toastTimer=0
 function toast(message){
@@ -1131,14 +1141,16 @@ let sharing=false
 function finishShare(){
  if(active)window.webkit?.messageHandlers?.done?.postMessage(active.id)
  active=null
- nextShare()
+ queueMicrotask(nextShare)
 }
 async function ingestShare(text){
  sharing=true
+ let outcome='sheet'
  try{
   const local=parseShare(text)
   let remote=null,online=false
   if(local.url&&canResolveShare()){
+   // Nameless short links need resolve; named shares still enrich but never hang the UI.
    toast(tr('正在查找地点…'))
    remote=await lookupShare(text,local.url)
    online=!!(remote&&(remote.name||remote.area||(remote.url&&remote.url!==local.url)))
@@ -1146,20 +1158,24 @@ async function ingestShare(text){
   const place=mergeResolved(local,remote||{})
   if(!place){
    openSheet(null,text)
-   return
+   return outcome
   }
   const urls=new Set([place.url,local.url].filter(Boolean))
   if(items.some(y=>urls.has(y.url))){
    toast(tr('这个链接已经收藏过啦'))
-   sharing=false
-   finishShare()
-   return
+   outcome='done'
+   return outcome
   }
   if(commit([place,...items])){
    toast(tr(online?'已联网补全并收藏 · {name}':'已自动收藏 · {name}',{name:place.name}))
-   sharing=false
-   finishShare()
-  }else openSheet(null,text)
+   outcome='done'
+   return outcome
+  }
+  openSheet(null,text)
+  return outcome
+ }catch{
+  try{openSheet(null,text)}catch{}
+  return 'sheet'
  }finally{sharing=false}
 }
 function commit(next){
@@ -1223,14 +1239,27 @@ $('accept').onclick=()=>{
 }
 function nextShare(){
  if(sharing||$('batch').open||$('sheet').open||!inbox.length)return
- active=inbox.shift()
- void ingestShare(active.text)
+ const item=inbox.shift()
+ active=item
+ void ingestShare(item.text).then(outcome=>{
+  if(outcome==='done')finishShare()
+ })
 }
 window.receive=(id,text)=>{
  if(active?.id!==id&&!inbox.some(x=>x.id===id))inbox.push({id,text})
  nextShare()
 }
 $('sheet').onclose=()=>finishShare()
-try{items=JSON.parse(localStorage.getItem(key)||'[]');render()}catch{alert(tr('无法读取收藏，请检查本机存储。'))}
+try{
+ items=JSON.parse(localStorage.getItem(key)||'[]')
+ if(!Array.isArray(items))throw Error('bad store')
+ items=items.filter(x=>x&&typeof x==='object').map(x=>({
+  name:String(x.name||''),url:String(x.url||''),area:String(x.area||''),note:String(x.note||''),
+  tags:String(x.tags||''),collection:String(x.collection||''),
+  cat:Number.isInteger(x.cat)?x.cat:5,stage:Number.isInteger(x.stage)?x.stage:0,
+  added:Number(x.added)||Date.now()
+ }))
+ render()
+}catch{items=[];try{localStorage.removeItem(key)}catch{}alert(tr('无法读取收藏，请检查本机存储。'));render()}
 </script>
 </html>
