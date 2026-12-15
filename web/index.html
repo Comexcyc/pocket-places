@@ -257,10 +257,16 @@ function placeFromShare(raw){
  if(!p.url||!p.name)return null
  return {name:p.name,url:p.url,area:p.area,note:p.note,tags:'',collection:'',cat:p.cat,stage:0,added:Date.now(),dataId:'',rating:0,intro:'',reviews:[]}
 }
+function isConsentTitle(raw=''){
+ const n=String(raw||'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/\s+/g,' ').trim()
+ if(!n)return false
+ return /antes de continuar|before you continue|avant de continuer|prima di continuare|bevor (sie |du )?fortfahren|voordat u doorgaat|zanim (przejdziesz|zaczniesz)|mielott folytat|inainte (de a continua|sa continui)|antes de seguir|계속하기 전에|继续之前|繼續之前|続行する前|続ける前/.test(n)
+}
 function mergeResolved(local,remote){
  const url=(remote?.url||local.url||'').trim()
  let name=(remote?.name||local.name||'').trim()
  name=name.replace(/\s*[-–—|·•]\s*Google Maps\s*$/i,'').trim()
+ if(isConsentTitle(name))name=''
  if(!url||!name||/^(?:shared?(?:\s+from|\s+via)?|via google|google maps|check out)$/i.test(name))return null
  const area=(remote?.area||local.area||'').trim()
  const note=(local.note||'').trim()
