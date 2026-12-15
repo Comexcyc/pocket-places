@@ -30,7 +30,7 @@ final class ShareController: UIViewController {
         let text = parts.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
         if !text.isEmpty, let dir = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.com.comexcyc.pocketplaces"),
            let _ = try? text.write(to: dir.appendingPathComponent(UUID().uuidString + ".share"), atomically: true, encoding: .utf8) {
-            label.text = "已放入口袋 🐻\n打开「口袋好去处」确认分类"
+            label.text = "已放入口袋 🐻\n打开「口袋好去处」即可查看"
         } else {
             label.text = "未能接收，请复制地图链接后手动添加"
         }

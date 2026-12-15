@@ -3,7 +3,7 @@ const assert=require('node:assert/strict')
 const html=require('node:fs').readFileSync(__dirname+'/../web/index.html','utf8')
 const scripts=[...html.matchAll(/<script[^>]*>([^]*?)<\/script>/g)]
 scripts.forEach(s=>new Function(s[1]))
-const {classify,extract}=new Function(scripts[0][1]+';return {classify,extract}')()
+const {classify,extract,parseShare,placeFromShare}=new Function(scripts[0][1]+';return {classify,extract,parseShare,placeFromShare}')()
 const short='https://maps.app.goo.gl/xyz'
 for(const [raw,name,cat] of [
  [short,'',5],['Cafe Rio · Lisboa\n'+short,'Cafe Rio',1],
@@ -13,6 +13,25 @@ for(const [raw,name,cat] of [
  ['面包店 '+short,'面包店',2]
 ])test(raw,()=>{const p=extract(raw);assert.ok(p.url);assert.equal(p.name,name);assert.equal(classify(p.name),cat)})
 test('ignore unrelated URLs',()=>{for(const s of ['javascript:1','https://example.com/maps','https://maps.app.goo.gl.example.org/'])assert.equal(extract(s).url,'')})
+test('parseShare fills name, area and category from Maps share text',()=>{
+ const p=parseShare('Cafe Rio\n4.8 ★★★★☆ · Cafe\nRua da Prata 52, Lisboa\n'+short)
+ assert.equal(p.name,'Cafe Rio')
+ assert.equal(p.area,'Rua da Prata 52, Lisboa')
+ assert.equal(p.cat,1)
+ assert.equal(p.note,'')
+ assert.equal(parseShare('Cafe Rio · Lisboa\n'+short).area,'Lisboa')
+ assert.equal(parseShare('Check out Sushi Bar.\n'+short).name,'Sushi Bar')
+ assert.equal(parseShare('Jardim Verde\n3.9 (120) · Park\n'+short).cat,3)
+})
+test('placeFromShare creates want-to-go records and skips nameless short links',()=>{
+ assert.equal(placeFromShare(short),null)
+ const place=placeFromShare('City Museum\nBaixa\n'+short)
+ assert.equal(place.name,'City Museum')
+ assert.equal(place.area,'Baixa')
+ assert.equal(place.cat,4)
+ assert.equal(place.stage,0)
+ assert.equal(place.url,short)
+})
 const {importPlaces}=new Function(scripts[0][1]+';return {importPlaces}')()
 test('CSV with description, multiline notes, escaped quotes, tags and repeated imports',()=>{
  const csv='\uFEFFLisboa\r\n\r\nTitle,Note,URL,Tags\r\n"Rio, ""Sul""","Try\nthis",'+short+',coffee\r\nOther,,https://example.com/,\r\n'

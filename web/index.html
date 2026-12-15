@@ -140,6 +140,8 @@ nav button,#tools button{white-space:normal;line-height:1.2}
 #groups i,.front i{width:53px;height:47px}
 #groups i svg,.front i svg{display:block;width:49px;height:42px}
 @media(max-width:370px){.front i{width:44px;height:42px}.front i svg{width:42px;height:37px}}
+#toast{position:fixed;left:50%;bottom:28px;z-index:40;max-width:min(92vw,420px);padding:12px 16px;border-radius:16px;background:linear-gradient(165deg,#477a65,#235544);color:white;font-size:14px;font-weight:650;box-shadow:0 10px 28px #183b3040;transform:translate(-50%,18px);opacity:0;pointer-events:none;transition:opacity .2s,transform .2s}
+#toast.show{opacity:1;transform:translate(-50%,0)}
 </style>
 <main>
 <header><div><small>POCKET PLACES</small><h1><span data-copy="口袋好去处">口袋好去处</span></h1><p id="count"></p></div>
@@ -167,6 +169,7 @@ nav button,#tools button{white-space:normal;line-height:1.2}
 <label><span data-copy="为什么想来？">为什么想来？</span><input id="note" placeholder="比如 窗边能看日落，适合约会" data-placeholder="比如 窗边能看日落，适合约会"></label>
 <div class="row"><button id="remove" type="button"><span data-copy="删除">删除</span></button><button class="primary" id="save"><span data-copy="存进口袋">存进口袋</span></button></div>
 </form></dialog>
+<p id="toast" role="status" aria-live="polite"></p>
 <script id="core">
 const categories=[
  ['plate','餐馆','#ffe1cd',/餐|饭|料理|拉面|火鍋|海鲜|marisqueira|churrascaria|restaurante|pizzaria|食堂|面馆|火锅|寿司|烤|小吃|restaurant|ramen|pizza|sushi|bistro|burger|kitchen|tasca|noodle|brunch/i],
@@ -191,6 +194,58 @@ function extract(raw){
   const title=raw.replace(token,'').trim().split(/[\n·]/)[0].replace(/(?:on )?google maps.*$/i,'').trim()
   return {url,name:name||title}
  }catch{return {url:'',name:''}}
+}
+function parseShare(raw){
+ const {url,name:fromUrl}=extract(raw)
+ if(!url)return {url:'',name:'',area:'',note:'',cat:5}
+ const token=raw.match(/https?:\/\/[^\s<>，。]+/i)?.[0]||''
+ const clutter=/^(?:open(?:s|ing)?(?: now)?|closed|aberto|fechado|abierto|cerrado|get directions|directions|导航|路线|路線|indicar(?:ões)?|cómo llegar|shared?(?:\s+from|\s+via)?|check out|i['’]?m at|veja|mira|分享(?:自|来自)?|sent from|via google|google maps)$/i
+ const rating=/[★⭐]|^\s*[\d.,]+\s*(?:\/\s*5)?(?:\s*[\(（].*)?$|\b(?:reviews?|avalia(?:ções)?|opiniones|评价|評分)\b/i
+ const addressy=/\d|,\s*\S|(?:rua|r\.|street|st\.|ave\.?|avenida|av\.|road|rd\.|calle|str\.|platz|plaza|praça|largo|travessa|巷|路|街|号|號|區|区)/i
+ const lead=/^(?:check out|i['’]?m at|veja|mira|分享(?:自|来自)?|sent from)\s+/i
+ const lines=raw.replace(token,'\n').split(/\n+/).map(line=>{
+  let text=line.trim().replace(/\s+/g,' ')
+  text=text.replace(/\s*[·|—–-]\s*google maps\s*$/i,'').replace(/^(?:on |via |from |em |en |desde )?google maps[:：]?\s*/i,'').trim()
+  return text.replace(lead,'').replace(/[.。]\s*$/,'').trim()
+ }).filter(Boolean)
+ const hints=[],useful=[]
+ for(const line of lines){
+  if(clutter.test(line)||rating.test(line)){hints.push(line);continue}
+  useful.push(line)
+ }
+ let name=fromUrl.replace(lead,'').replace(/[.。]\s*$/,'').trim(),area='',note=''
+ if(!name&&useful.length){
+  const bits=useful.shift().split(/\s*[·|—–]\s*/).map(s=>s.trim()).filter(Boolean)
+  name=bits.shift()||''
+  if(bits.length)area=bits.join(' · ')
+ }
+ const parts=useful.filter(line=>{
+  if(!name)return true
+  if(line===name)return false
+  if(line.startsWith(name)&&/^\s*[·|—–-]/.test(line.slice(name.length))){
+   const rest=line.slice(name.length).replace(/^\s*[·|—–-]\s*/,'').trim()
+   if(rest&&!area)area=rest
+   return false
+  }
+  return true
+ })
+ if(parts.length){
+  const idx=parts.findIndex(line=>addressy.test(line))
+  if(idx>=0){const line=parts.splice(idx,1)[0];if(!area)area=line}
+  else if(!area&&parts[0]&&parts[0].length<=80&&!/[.!?。！？]/.test(parts[0]))area=parts.shift()
+ }
+ if(parts.length)note=parts.join('\n')
+ if(name&&!area){
+  const bits=name.split(/\s*[·|—–]\s*/)
+  if(bits.length>1&&bits[0].trim()){name=bits.shift().trim();area=bits.join(' · ').trim()}
+ }
+ const cat=[name,...hints,note].map(classify).find(c=>c!==5)??5
+ return {url,name:name||'',area:area||'',note:note||'',cat}
+}
+function placeFromShare(raw){
+ const p=parseShare(raw)
+ if(!p.url||!p.name)return null
+ return {name:p.name,url:p.url,area:p.area,note:p.note,tags:'',collection:'',cat:p.cat,stage:0,added:Date.now()}
 }
 function csvRows(text){
  const rows=[]
@@ -676,6 +731,16 @@ const words={
   "Já guardado",
   "Ya está guardado"
  ],
+ "已自动收藏 · {name}": [
+  "Saved · {name}",
+  "Guardado · {name}",
+  "Guardado · {name}"
+ ],
+ "已识别地址和分类，可再改备注。": [
+  "Address and category filled. Notes are optional.",
+  "Morada e categoria preenchidas. A nota é opcional.",
+  "Dirección y categoría listas. La nota es opcional."
+ ],
  "删除这个地点？": [
   "Delete this place?",
   "Apagar este local?",
@@ -961,11 +1026,15 @@ function placeCard(x){
  return card
 }
 function parseLink(){
- const raw=$('link').value.trim(),place=extract(raw)
+ const raw=$('link').value.trim(),place=parseShare(raw)
  $('link').setCustomValidity(raw&&!place.url?tr('请输入 Google Maps 地点链接'):'')
  if(!editing||place.name)$('name').value=place.name
- if(auto)$('cat').selectedIndex=classify($('name').value)
- $('info').textContent=raw&&!place.url?tr('未识别地图链接，可以清空后手动填写。'):place.url&&!place.name?tr('链接里没有店名，请补一下名称。'):tr('可以手动调整分类。')
+ if(auto){
+  if(place.area)$('area').value=place.area
+  if(place.note&&!$('note').value)$('note').value=place.note
+  $('cat').selectedIndex=place.name?place.cat:classify($('name').value)
+ }
+ $('info').textContent=raw&&!place.url?tr('未识别地图链接，可以清空后手动填写。'):place.url&&!place.name?tr('链接里没有店名，请补一下名称。'):place.area?tr('已识别地址和分类，可再改备注。'):tr('可以手动调整分类。')
 }
 function openSheet(x=null,raw=''){
  editing=x;auto=!x
@@ -979,6 +1048,35 @@ function openSheet(x=null,raw=''){
  $('info').textContent=x?tr('修改后点「存进口袋」保存。'):tr('也可以直接输入名称。')
  if(raw)parseLink()
  $('sheet').showModal()
+}
+let toastTimer=0
+function toast(message){
+ const el=$('toast')
+ el.textContent=message
+ el.classList.add('show')
+ clearTimeout(toastTimer)
+ toastTimer=setTimeout(()=>el.classList.remove('show'),2600)
+}
+function finishShare(){
+ if(active)window.webkit?.messageHandlers?.done?.postMessage(active.id)
+ active=null
+ nextShare()
+}
+function ingestShare(text){
+ const place=placeFromShare(text)
+ if(!place){
+  openSheet(null,text)
+  return
+ }
+ if(items.some(y=>y.url===place.url)){
+  toast(tr('这个链接已经收藏过啦'))
+  finishShare()
+  return
+ }
+ if(commit([place,...items])){
+  toast(tr('已自动收藏 · {name}',{name:place.name}))
+  finishShare()
+ }else openSheet(null,text)
 }
 function commit(next){
  try{localStorage.setItem(key,JSON.stringify(next))}
@@ -1040,16 +1138,13 @@ $('accept').onclick=()=>{
  if(pendingImport.length&&commit([...pendingImport,...items]))$('batch').close()
 }
 function nextShare(){
- if(!$('batch').open&&!$('sheet').open&&inbox.length){active=inbox.shift();openSheet(null,active.text)}
+ if(!$('batch').open&&!$('sheet').open&&inbox.length){active=inbox.shift();ingestShare(active.text)}
 }
 window.receive=(id,text)=>{
  if(active?.id!==id&&!inbox.some(x=>x.id===id))inbox.push({id,text})
  nextShare()
 }
-$('sheet').onclose=()=>{
- if(active)window.webkit?.messageHandlers?.done?.postMessage(active.id)
- active=null;nextShare()
-}
+$('sheet').onclose=()=>finishShare()
 try{items=JSON.parse(localStorage.getItem(key)||'[]');render()}catch{alert(tr('无法读取收藏，请检查本机存储。'))}
 </script>
 </html>
