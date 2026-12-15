@@ -25,11 +25,28 @@ final class PocketScene: UIResponder, UIWindowSceneDelegate, WKNavigationDelegat
         web.uiDelegate = self
         let language = Locale.preferredLanguages.first ?? "en"
         if let data = try? JSONEncoder().encode(language), let serialized = String(data: data, encoding: .utf8) {
-            let script = WKUserScript(source: "window.deviceLanguage = " + serialized,
-                                      injectionTime: .atDocumentStart, forMainFrameOnly: true)
-            web.configuration.userContentController.addUserScript(script)
+            let languageScript = WKUserScript(source: "window.deviceLanguage = " + serialized,
+                                             injectionTime: .atDocumentStart, forMainFrameOnly: true)
+            web.configuration.userContentController.addUserScript(languageScript)
         }
+        let bridge = """
+        window.__placeResolvePending=window.__placeResolvePending||{};
+        window.placeResolveDone=function(id,result,error){
+          var p=window.__placeResolvePending[id];if(!p)return;delete window.__placeResolvePending[id];
+          if(error)p.reject(new Error(error));else p.resolve(result);
+        };
+        window.PlaceResolve={lookup:function(text,url){
+          return new Promise(function(resolve,reject){
+            var id=Math.random().toString(36).slice(2);
+            window.__placeResolvePending[id]={resolve:resolve,reject:reject};
+            window.webkit.messageHandlers.placeResolve.postMessage({id:id,text:String(text||''),url:String(url||'')});
+          });
+        }};
+        """
+        web.configuration.userContentController.addUserScript(
+            WKUserScript(source: bridge, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         web.configuration.userContentController.add(self, name: "done")
+        web.configuration.userContentController.add(self, name: "placeResolve")
         root.view.addSubview(web)
         web.translatesAutoresizingMaskIntoConstraints = false
         let guide = root.view.safeAreaLayoutGuide
@@ -44,6 +61,11 @@ final class PocketScene: UIResponder, UIWindowSceneDelegate, WKNavigationDelegat
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         ready = true
         drain()
+        webView.evaluateJavaScript("""
+        if(document.head&&!document.querySelector('meta[name=place-resolve]')){
+          var m=document.createElement('meta');m.name='place-resolve';m.content='native';document.head.appendChild(m);
+        }
+        """)
     }
     func drain() {
         guard ready, let dir, let files = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else { return }
@@ -54,8 +76,34 @@ final class PocketScene: UIResponder, UIWindowSceneDelegate, WKNavigationDelegat
         }
     }
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard let dir, let id = message.body as? String, id.hasSuffix(".share"), UUID(uuidString: String(id.dropLast(6))) != nil else { return }
-        try? FileManager.default.removeItem(at: dir.appendingPathComponent(id))
+        if message.name == "done" {
+            guard let dir, let id = message.body as? String, id.hasSuffix(".share"), UUID(uuidString: String(id.dropLast(6))) != nil else { return }
+            try? FileManager.default.removeItem(at: dir.appendingPathComponent(id))
+            return
+        }
+        guard message.name == "placeResolve", let body = message.body as? [String: Any],
+              let id = body["id"] as? String else { return }
+        let text = body["text"] as? String ?? ""
+        let url = body["url"] as? String ?? ""
+        let language = Locale.preferredLanguages.first ?? "en"
+        Task {
+            let result = await MapsResolve.lookup(text: text, url: url, language: language)
+            let payload: String
+            if let data = try? JSONSerialization.data(withJSONObject: result),
+               let json = String(data: data, encoding: .utf8) {
+                payload = json
+            } else {
+                payload = "{}"
+            }
+            let script = "window.placeResolveDone(\(Self.jsString(id)),\(payload),null)"
+            await MainActor.run {
+                web.evaluateJavaScript(script, completionHandler: nil)
+            }
+        }
+    }
+    private static func jsString(_ value: String) -> String {
+        let data = try? JSONSerialization.data(withJSONObject: value)
+        return data.flatMap { String(data: $0, encoding: .utf8) } ?? "\"\""
     }
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let url = action.request.url, !url.isFileURL else { decisionHandler(.allow); return }
@@ -72,5 +120,156 @@ final class PocketScene: UIResponder, UIWindowSceneDelegate, WKNavigationDelegat
         let box = UIAlertController(title: message, message: nil, preferredStyle: .alert)
         box.addAction(UIAlertAction(title: "知道了", style: .default) { _ in completionHandler() })
         window?.rootViewController?.present(box, animated: true)
+    }
+}
+
+enum MapsResolve {
+    private static let session: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 8
+        config.httpAdditionalHeaders = ["User-Agent": "PocketPlaces/0.1"]
+        return URLSession(configuration: config)
+    }()
+
+    static func lookup(text: String, url: String, language: String) async -> [String: String] {
+        let seed = [url, text].first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? ""
+        guard let token = firstURL(in: seed) else {
+            return empty()
+        }
+        let expanded = await expand(token)
+        let details = details(from: expanded)
+        var name = details.name
+        var area = ""
+        var category = ""
+        var source = name.isEmpty ? "" : "url"
+        if name.isEmpty || area.isEmpty {
+            if let geo = await nominatim(name: name, coords: details.coords, language: language) {
+                if name.isEmpty { name = geo.name }
+                if area.isEmpty { area = geo.area }
+                if category.isEmpty { category = geo.category }
+                if source.isEmpty { source = "nominatim" }
+            }
+        }
+        return [
+            "url": details.url.isEmpty ? expanded : details.url,
+            "name": name,
+            "area": area,
+            "category": category,
+            "dataId": details.dataId,
+            "source": source.isEmpty ? (details.url.isEmpty ? "" : "url") : source
+        ]
+    }
+
+    private static func empty() -> [String: String] {
+        ["url": "", "name": "", "area": "", "category": "", "dataId": "", "source": ""]
+    }
+
+    private static func firstURL(in raw: String) -> String? {
+        let pattern = #"https?://[^\s<>，。]+"#
+        guard let match = raw.range(of: pattern, options: [.regularExpression, .caseInsensitive]) else { return nil }
+        return String(raw[match]).replacingOccurrences(of: #"[.,;!）】]+$"#, with: "", options: .regularExpression)
+    }
+
+    private static func isMapsHost(_ host: String, path: String) -> Bool {
+        let h = host.lowercased()
+        if h == "maps.app.goo.gl" { return true }
+        if h == "goo.gl" && path.hasPrefix("/maps/") { return true }
+        let google = h.range(of: #"^(?:(?:www|maps)\.)?google\.(?:com|[a-z]{2}|co\.[a-z]{2}|com\.[a-z]{2})$"#, options: .regularExpression) != nil
+        return google && (h.hasPrefix("maps.") || path.hasPrefix("/maps/") || path == "/maps")
+    }
+
+    private static func isShort(_ url: URL) -> Bool {
+        let h = url.host?.lowercased() ?? ""
+        return h == "maps.app.goo.gl" || (h == "goo.gl" && url.path.hasPrefix("/maps/"))
+    }
+
+    private static func expand(_ raw: String) async -> String {
+        guard let start = URL(string: raw), isMapsHost(start.host ?? "", path: start.path) else { return raw }
+        if !isShort(start) { return raw }
+        do {
+            let (_, response) = try await session.data(for: URLRequest(url: start))
+            guard let final = response.url else { return raw }
+            if isMapsHost(final.host ?? "", path: final.path) { return final.absoluteString }
+        } catch {}
+        return raw
+    }
+
+    private struct Details {
+        var url = ""
+        var name = ""
+        var dataId = ""
+        var coords = ""
+    }
+
+    private static func details(from raw: String) -> Details {
+        guard let u = URL(string: raw), isMapsHost(u.host ?? "", path: u.path) else { return Details() }
+        var result = Details(url: u.absoluteString)
+        let path = u.path
+        if let regex = try? NSRegularExpression(pattern: #"/maps/(?:place|search)/([^/]+)"#),
+           let match = regex.firstMatch(in: path, range: NSRange(path.startIndex..., in: path)),
+           let range = Range(match.range(at: 1), in: path) {
+            var name = String(path[range]).removingPercentEncoding?.replacingOccurrences(of: "+", with: " ") ?? ""
+            if name.range(of: #"^(@|[-+]?\d+\.\d+,|place_id:)"#, options: .regularExpression) != nil { name = "" }
+            if let at = name.firstIndex(of: "@") { name = String(name[..<at]) }
+            result.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if result.name.isEmpty {
+            let q = URLComponents(url: u, resolvingAgainstBaseURL: false)?
+                .queryItems?
+                .first { $0.name == "query" || $0.name == "q" }?
+                .value ?? ""
+            result.name = q
+        }
+        if let id = raw.range(of: #"0x[0-9a-f]+(?::|%3a)0x[0-9a-f]+"#, options: [.regularExpression, .caseInsensitive]) {
+            result.dataId = String(raw[id]).replacingOccurrences(of: "%3A", with: ":", options: .caseInsensitive)
+        }
+        if let match = path.range(of: #"@(-?\d+\.\d+),(-?\d+\.\d+)"#, options: .regularExpression) {
+            let parts = String(path[match]).dropFirst().split(separator: ",")
+            if parts.count >= 2 { result.coords = "\(parts[0]),\(parts[1])" }
+        }
+        return result
+    }
+
+    private struct Geo {
+        var name = ""
+        var area = ""
+        var category = ""
+    }
+
+    private static func nominatim(name: String, coords: String, language: String) async -> Geo? {
+        var components = URLComponents(string: "https://nominatim.openstreetmap.org/reverse")!
+        var items: [URLQueryItem] = [URLQueryItem(name: "format", value: "json"),
+                                     URLQueryItem(name: "accept-language", value: language)]
+        if coords.range(of: #"^-?\d+\.\d+,-?\d+\.\d+$"#, options: .regularExpression) != nil {
+            let parts = coords.split(separator: ",")
+            items.append(URLQueryItem(name: "lat", value: String(parts[0])))
+            items.append(URLQueryItem(name: "lon", value: String(parts[1])))
+        } else if !name.isEmpty {
+            components = URLComponents(string: "https://nominatim.openstreetmap.org/search")!
+            items = [URLQueryItem(name: "q", value: name),
+                     URLQueryItem(name: "format", value: "json"),
+                     URLQueryItem(name: "limit", value: "1"),
+                     URLQueryItem(name: "accept-language", value: language)]
+        } else {
+            return nil
+        }
+        components.queryItems = items
+        guard let url = components.url else { return nil }
+        do {
+            let (data, response) = try await session.data(for: URLRequest(url: url))
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+            let json = try JSONSerialization.jsonObject(with: data)
+            if let dict = json as? [String: Any] {
+                return Geo(name: dict["name"] as? String ?? "",
+                           area: dict["display_name"] as? String ?? "",
+                           category: (dict["type"] as? String) ?? (dict["class"] as? String) ?? "")
+            }
+            if let list = json as? [[String: Any]], let hit = list.first {
+                return Geo(name: hit["name"] as? String ?? name,
+                           area: hit["display_name"] as? String ?? "",
+                           category: (hit["type"] as? String) ?? (hit["class"] as? String) ?? "")
+            }
+        } catch {}
+        return nil
     }
 }

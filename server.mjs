@@ -1,4 +1,4 @@
-// Optional local search service. Only exposes the app document and two fixed searches.
+// Optional local search service. Serves the app, card enrichment, and Maps share resolve.
 import {createServer} from 'node:http'
 import {readFileSync} from 'node:fs'
 import {pathToFileURL} from 'node:url'
@@ -32,6 +32,175 @@ export async function latestReviews(dataId,language,key,request=fetch){
  })).filter(review=>review.text).slice(0,5)
 }
 
+function mapsHostOk(hostname,pathname=''){
+ const h=hostname.toLowerCase()
+ if(h==='maps.app.goo.gl')return true
+ if(h==='goo.gl'&&pathname.startsWith('/maps/'))return true
+ return /^(?:(?:www|maps)\.)?google\.(?:com|[a-z]{2}|co\.[a-z]{2}|com\.[a-z]{2})$/.test(h)&&
+  (h.startsWith('maps.')||/^\/maps(\/|$)/.test(pathname))
+}
+
+function isShortMaps(url){
+ const h=url.hostname.toLowerCase()
+ return h==='maps.app.goo.gl'||(h==='goo.gl'&&url.pathname.startsWith('/maps/'))
+}
+
+export function detailsFromMapsUrl(raw){
+ try{
+  const u=new URL(raw)
+  if(!mapsHostOk(u.hostname,u.pathname)||u.username||u.password)return {url:'',name:'',dataId:'',coords:''}
+  const path=u.pathname.match(/\/maps\/(?:place|search)\/([^/]+)/)?.[1]
+  let name=path?decodeURIComponent(path.replace(/\+/g,' ')):u.searchParams.get('query')||u.searchParams.get('q')||''
+  if(/^(@|[-+]?\d+\.\d+,|place_id:)/.test(name))name=''
+  name=name.split('@')[0].replace(/\+/g,' ').trim()
+  const dataId=(raw.match(/0x[0-9a-f]+(?::|%3a)0x[0-9a-f]+/i)||[])[0]?.replace(/%3a/i,':')||''
+  const coords=(u.pathname.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/)||u.searchParams.get('ll')?.match(/(-?\d+\.\d+),(-?\d+\.\d+)/)||[])
+  return {url:u.href,name,dataId,coords:coords[1]?`${coords[1]},${coords[2]}`:''}
+ }catch{return {url:'',name:'',dataId:'',coords:''}}
+}
+
+export async function expandMapsUrl(url,request=fetch){
+ let current=String(url||'').trim()
+ if(!current)return ''
+ let parsed
+ try{parsed=new URL(current)}catch{return ''}
+ if(!mapsHostOk(parsed.hostname,parsed.pathname))return ''
+ if(!isShortMaps(parsed))return current
+ const response=await request(current,{
+  method:'GET',
+  redirect:'follow',
+  signal:AbortSignal.timeout(6500),
+  headers:{Accept:'text/html,application/xhtml+xml','User-Agent':'PocketPlaces/0.1'}
+ })
+ const final=response.url||current
+ try{
+  const done=new URL(final)
+  if(!mapsHostOk(done.hostname,done.pathname))return current
+  return done.href
+ }catch{return current}
+}
+
+export async function mapsPlace(query,language,key,request=fetch,ll=''){
+ if(!key||!query)return null
+ const params=new URLSearchParams({engine:'google_maps',type:'search',q:query,hl:language||'en',api_key:key})
+ if(ll&&/^-?\d+\.\d+,-?\d+\.\d+$/.test(ll))params.set('ll',`@${ll},14z`)
+ const response=await request('https://serpapi.com/search.json?'+params,{signal:AbortSignal.timeout(8000)})
+ if(!response.ok)throw Error('Maps lookup unavailable')
+ const data=await response.json()
+ const place=data.place_results||data.local_results?.[0]
+ if(!place?.title)return null
+ const category=[place.type,...(place.types||[])].filter(Boolean).join(' ')
+ return {
+  name:place.title,
+  area:place.address||place.complete_address||'',
+  category,
+  dataId:place.data_id||'',
+  url:place.gps_coordinates?`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place.title+' '+(place.address||''))}`:''
+ }
+}
+
+export async function nominatimLookup({name='',coords='',language='en'}={},request=fetch){
+ const headers={Accept:'application/json','User-Agent':'PocketPlaces/0.1'}
+ const lang=language||'en'
+ if(coords&&/^-?\d+\.\d+,-?\d+\.\d+$/.test(coords)){
+  const [lat,lon]=coords.split(',')
+  const url=new URL('https://nominatim.openstreetmap.org/reverse')
+  url.searchParams.set('lat',lat)
+  url.searchParams.set('lon',lon)
+  url.searchParams.set('format','json')
+  url.searchParams.set('accept-language',lang)
+  const response=await request(url,{headers,signal:AbortSignal.timeout(6500)})
+  if(!response.ok)return null
+  const data=await response.json()
+  const area=data.display_name||''
+  const placeName=data.name||data.address?.tourism||data.address?.amenity||data.address?.shop||''
+  return area||placeName?{name:placeName,area,category:data.type||data.class||''}:null
+ }
+ if(!name)return null
+ const url=new URL('https://nominatim.openstreetmap.org/search')
+ url.searchParams.set('q',name)
+ url.searchParams.set('format','json')
+ url.searchParams.set('limit','1')
+ url.searchParams.set('accept-language',lang)
+ const response=await request(url,{headers,signal:AbortSignal.timeout(6500)})
+ if(!response.ok)return null
+ const [hit]=await response.json()
+ if(!hit?.display_name)return null
+ return {name:hit.name||name,area:hit.display_name,category:hit.type||hit.class||''}
+}
+
+export async function resolveMapsShare({url='',text='',locale='en'}={},braveKey='',serpKey='',request=fetch){
+ const seed=String(url||text||'').trim()
+ if(!seed)return {url:'',name:'',area:'',category:'',dataId:'',source:''}
+ const token=seed.match(/https?:\/\/[^\s<>，。]+/i)?.[0]?.replace(/[.,;!）】]+$/,'')||''
+ if(!token)return {url:'',name:'',area:'',category:'',dataId:'',source:''}
+ let expanded=''
+ try{expanded=await expandMapsUrl(token,request)}catch{expanded=token}
+ const fromUrl=detailsFromMapsUrl(expanded||token)
+ if(!fromUrl.url){
+  try{
+   const u=new URL(token)
+   if(!mapsHostOk(u.hostname,u.pathname))return {url:'',name:'',area:'',category:'',dataId:'',source:''}
+  }catch{return {url:'',name:'',area:'',category:'',dataId:'',source:''}}
+ }
+ const language=typeof locale==='string'&&/^[a-z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$/.test(locale)?locale.split('-')[0]:'en'
+ let name=fromUrl.name,area='',category='',dataId=fromUrl.dataId,source=fromUrl.name?'url':''
+ const query=name||expanded||token
+ if(serpKey){
+  try{
+   const hit=await mapsPlace(query,language,serpKey,request,fromUrl.coords)
+   if(hit){
+    name=name||hit.name
+    area=hit.area||area
+    category=hit.category||category
+    dataId=dataId||hit.dataId
+    source=source||'serpapi'
+   }
+  }catch{}
+ }
+ if(braveKey&&(!name||!area||!category)){
+  try{
+   const preferred=searchLanguages[language]
+   const rows=preferred?await search(query+(area?' '+area:''),false,braveKey,request,preferred).catch(()=>[]):[]
+   const about=rows.length?rows:await search(query,false,braveKey,request).catch(()=>[])
+   const top=about[0]
+   if(top){
+    if(!name){
+     name=top.title.replace(/\s*[-–—|·].*$/,'').replace(/\s*[|].*$/,'').trim()
+     source=source||'brave'
+    }
+    if(!area){
+     const snip=top.description||''
+     const addr=snip.match(/\b(?:at|em|en|在)\s+([^.;]+)/i)?.[1]?.trim()||
+      snip.match(/((?:Rua|Av\.?|Avenida|Street|St\.|Calle|路|街)[^.;]{4,80})/i)?.[1]?.trim()||''
+     if(addr)area=addr
+    }
+    if(!category)category=top.title+' '+top.description
+    source=source||'brave'
+   }
+  }catch{}
+ }
+ if(!area||!name){
+  try{
+   const geo=await nominatimLookup({name,coords:fromUrl.coords,language},request)
+   if(geo){
+    name=name||geo.name
+    area=area||geo.area
+    category=category||geo.category
+    source=source||'nominatim'
+   }
+  }catch{}
+ }
+ return {
+  url:fromUrl.url||expanded||token,
+  name:name||'',
+  area:area||'',
+  category:category||'',
+  dataId:dataId||'',
+  source:source||(fromUrl.url?'url':'')
+ }
+}
+
 export function localApp(key,reviewsKey){
  const html=readFileSync(new URL('./web/index.html',import.meta.url),'utf8')
  return createServer(async(req,res)=>{
@@ -39,16 +208,39 @@ export function localApp(key,reviewsKey){
    res.writeHead(code,{'Content-Type':type+'; charset=utf-8','Cache-Control':'no-store'})
    res.end(body)
   }
-  if(req.method==='GET'&&req.url==='/'){
-   return send(200,(key||reviewsKey)?html.replace('<title>','<meta name="place-search" content="brave"><title>'):html,'text/html')
+  function allowOrigin(){
+   return req.headers.origin==='http://127.0.0.1:'+req.socket.localPort&&req.headers['content-type']==='application/json'
   }
-  if((!key&&!reviewsKey)||req.url!=='/api/places'||req.method!=='POST')return send(404)
-  if(req.headers.origin!=='http://127.0.0.1:'+req.socket.localPort||req.headers['content-type']!=='application/json')return send(403)
-  try{
+  async function readJson(limit=2000){
    let body=''
    req.setEncoding('utf8')
-   for await(const part of req){body+=part;if(body.length>2000)return send(413)}
-   const {query,locale,dataId}=JSON.parse(body)
+   for await(const part of req){body+=part;if(body.length>limit){send(413);return null}}
+   return JSON.parse(body)
+  }
+  if(req.method==='GET'&&req.url==='/'){
+   const tags=['<meta name="place-resolve" content="1">']
+   if(key||reviewsKey)tags.push('<meta name="place-search" content="brave">')
+   return send(200,html.replace('<title>',tags.join('')+'<title>'),'text/html')
+  }
+  if(req.url==='/api/resolve'&&req.method==='POST'){
+   if(!allowOrigin())return send(403)
+   try{
+    const data=await readJson()
+    if(data==null)return
+    const url=typeof data.url==='string'?data.url:''
+    const text=typeof data.text==='string'?data.text:''
+    const locale=typeof data.locale==='string'?data.locale:'en'
+    if(!(url||text).trim()||(url+text).length>1800)return send(400)
+    const resolved=await resolveMapsShare({url,text,locale},key,reviewsKey)
+    return send(200,JSON.stringify(resolved),'application/json')
+   }catch{return send(400)}
+  }
+  if((!key&&!reviewsKey)||req.url!=='/api/places'||req.method!=='POST')return send(404)
+  if(!allowOrigin())return send(403)
+  try{
+   const body=await readJson()
+   if(body==null)return
+   const {query,locale,dataId}=body
    if(typeof query!=='string'||!query.trim()||query.length>300)return send(400)
    const language=typeof locale==='string'&&/^[a-z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$/.test(locale)?locale.split('-')[0]:'en'
    const web=async recent=>{
