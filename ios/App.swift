@@ -152,7 +152,7 @@ final class PocketScene: UIResponder, UIWindowSceneDelegate, WKNavigationDelegat
                    let json = String(data: data, encoding: .utf8) {
                     payload = json
                 } else {
-                    payload = "{\"reviews\":[],\"tripadvisor\":[],\"yelp\":[]}"
+                    payload = "{\"reviews\":[],\"tripadvisor\":[],\"yelp\":[],\"dataId\":\"\"}"
                 }
                 let script = "window.placeResolveDone(\(Self.jsString(id)),\(payload),null)"
                 await MainActor.run {
@@ -397,12 +397,31 @@ enum MapsResolve {
         let key = AppSecrets.serpAPIKey
         let lang = language.split(separator: "-").first.map(String.init) ?? "en"
         guard !key.isEmpty else {
-            return ["reviews": [] as [Any], "tripadvisor": [] as [Any], "yelp": [] as [Any]]
+            return ["reviews": [] as [Any], "tripadvisor": [] as [Any], "yelp": [] as [Any], "dataId": ""]
         }
-        async let maps = serpReviews(dataId: dataId, language: lang, key: key)
+        var resolvedId = dataId.replacingOccurrences(of: "%3A", with: ":", options: .caseInsensitive)
+        if resolvedId.range(of: #"^0x[0-9a-f]+:0x[0-9a-f]+$"#, options: [.regularExpression, .caseInsensitive]) == nil,
+           !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let query = [name, area].filter { !$0.isEmpty }.joined(separator: " ")
+            if let hit = await serpMaps(query: query, language: lang, key: key, coords: ""),
+               hit.dataId.range(of: #"^0x[0-9a-f]+:0x[0-9a-f]+$"#, options: [.regularExpression, .caseInsensitive]) != nil {
+                resolvedId = hit.dataId
+            }
+        }
         async let tripadvisor = tripadvisorReviews(name: name, area: area, key: key)
         async let yelp = yelpReviews(name: name, area: area, key: key)
-        return ["reviews": await maps, "tripadvisor": await tripadvisor, "yelp": await yelp]
+        let maps: [[String: Any]]
+        if resolvedId.range(of: #"^0x[0-9a-f]+:0x[0-9a-f]+$"#, options: [.regularExpression, .caseInsensitive]) != nil {
+            maps = await serpReviews(dataId: resolvedId, language: lang, key: key)
+        } else {
+            maps = []
+        }
+        return [
+            "reviews": maps,
+            "tripadvisor": await tripadvisor,
+            "yelp": await yelp,
+            "dataId": resolvedId
+        ]
     }
 
     nonisolated private static func titlesClose(_ a: String, _ b: String) -> Bool {
@@ -428,17 +447,24 @@ enum MapsResolve {
             URLQueryItem(name: "limit", value: "8"),
             URLQueryItem(name: "api_key", value: key)
         ]
-        guard let searchURL = search.url else { return [] }
+            guard let searchURL = search.url else { return [] }
         do {
             let (data, response) = try await session.data(for: URLRequest(url: searchURL))
             guard (response as? HTTPURLResponse)?.statusCode == 200,
-                  let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let places = json["places"] as? [[String: Any]] else { return [] }
-            let ranked = places.filter { place in
-                let type = place["place_type"] as? String ?? ""
-                return place["place_id"] != nil && type != "GEO" && type != "ATTRACTION_PRODUCT"
+                  let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [] }
+            let places = (json["places"] as? [[String: Any]]) ?? []
+            let locations = (json["locations"] as? [[String: Any]]) ?? []
+            let ranked = (places + locations).compactMap { place -> [String: Any]? in
+                let type = (place["place_type"] as? String) ?? (place["location_type"] as? String) ?? ""
+                let placeId = place["place_id"] ?? place["location_id"]
+                guard placeId != nil, type != "GEO", type != "ATTRACTION_PRODUCT" else { return nil }
+                var row = place
+                row["place_id"] = placeId
+                return row
             }
-            let pick = ranked.first(where: { titlesClose(($0["title"] as? String) ?? "", name) }) ?? ranked.first
+            let pick = ranked.first(where: { titlesClose(($0["title"] as? String) ?? "", name) })
+                ?? ranked.first(where: { (($0["title"] as? String) ?? "").isEmpty == false })
+                ?? ranked.first
             guard let pick, let placeId = pick["place_id"] else { return [] }
             var reviewsReq = URLComponents(string: "https://serpapi.com/search.json")!
             reviewsReq.queryItems = [
@@ -455,7 +481,7 @@ enum MapsResolve {
                   let rows = reviewJSON["reviews"] as? [[String: Any]] else { return [] }
             var out: [[String: Any]] = []
             for review in rows.prefix(8) {
-                let user = review["user"] as? [String: Any]
+                let who = (review["author"] as? [String: Any]) ?? (review["user"] as? [String: Any])
                 let snippet = (review["snippet"] as? String)
                     ?? [review["title"] as? String, review["text"] as? String].compactMap { $0 }.joined(separator: " — ")
                 let text = snippet.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -465,7 +491,10 @@ enum MapsResolve {
                 else if let number = review["rating"] as? Int { ratingValue = Double(number) }
                 else { ratingValue = 0 }
                 out.append([
-                    "author": (user?["username"] as? String) ?? (user?["name"] as? String) ?? "",
+                    "author": (who?["username"] as? String)
+                        ?? (who?["display_name"] as? String)
+                        ?? (who?["name"] as? String)
+                        ?? "",
                     "date": (review["date"] as? String) ?? "",
                     "rating": ratingValue,
                     "text": text,

@@ -82,12 +82,12 @@ public class MainActivity extends Activity {
                     : locale;
                 final String resolveId = id == null ? "" : id;
                 new Thread(() -> {
-                    String json = "{\"reviews\":[],\"tripadvisor\":[],\"yelp\":[]}";
+                    String json = "{\"reviews\":[],\"tripadvisor\":[],\"yelp\":[],\"dataId\":\"\"}";
                     try {
                         json = PlaceResolver.onlineReviews(dataId, name, area, lang);
                     } catch (Throwable ignored) {}
                     final String payload = json == null || json.isEmpty()
-                        ? "{\"reviews\":[],\"tripadvisor\":[],\"yelp\":[]}" : json;
+                        ? "{\"reviews\":[],\"tripadvisor\":[],\"yelp\":[],\"dataId\":\"\"}" : json;
                     runOnUiThread(() -> {
                         if (view == null) return;
                         view.evaluateJavascript(

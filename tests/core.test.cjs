@@ -266,7 +266,7 @@ test('onlineReviews returns Maps then Tripadvisor/Yelp snippets',async()=>{
    return Response.json({reviews:[{user:{name:'Ada'},iso_date:'2026-12-01',rating:5,extracted_snippet:{original:'Great coffee',translated:'Great coffee'}}]})
   }
   if(/engine=tripadvisor_reviews/.test(target)){
-   return Response.json({reviews:[{user:{username:'Bo'},date:'2026-11-01',rating:4,snippet:'Lovely brunch'}]})
+   return Response.json({reviews:[{author:{username:'Bo'},date:'2026-11-01',rating:4,snippet:'Lovely brunch'}]})
   }
   if(/engine=tripadvisor/.test(target)){
    return Response.json({places:[{title:'Cafe Rio',place_id:99,place_type:'EATERY'}]})
@@ -283,8 +283,39 @@ test('onlineReviews returns Maps then Tripadvisor/Yelp snippets',async()=>{
  assert.equal(pack.reviews[0].source,'google_maps')
  assert.equal(pack.tripadvisor.length,1)
  assert.equal(pack.tripadvisor[0].source,'tripadvisor')
+ assert.equal(pack.tripadvisor[0].author,'Bo')
  assert.equal(pack.yelp.length,1)
  assert.equal(pack.yelp[0].source,'yelp')
+ assert.equal(pack.dataId,'0x1:0x2')
+})
+test('onlineReviews resolves Maps data_id when missing',async()=>{
+ const {onlineReviews}=await import('../server.mjs')
+ const seen=[]
+ const pack=await onlineReviews({dataId:'',name:'Cafe Rio',area:'Lisboa',language:'en'},'serp-key',async url=>{
+  const target=String(url)
+  seen.push(target)
+  if(/engine=google_maps(?:&|$)/.test(target)&&!/google_maps_reviews/.test(target)){
+   return Response.json({local_results:[{title:'Cafe Rio',data_id:'0xabc:0xdef',address:'Lisboa'}]})
+  }
+  if(/engine=google_maps_reviews/.test(target)){
+   assert.match(target,/data_id=0xabc%3A0xdef|data_id=0xabc:0xdef/i)
+   return Response.json({reviews:[{user:{name:'Ada'},iso_date:'2026-12-01',rating:5,snippet:'Great coffee'}]})
+  }
+  if(/engine=tripadvisor_reviews/.test(target)){
+   return Response.json({reviews:[{author:{username:'Bo'},date:'2026-11-01',rating:4,title:'Nice',text:'Brunch'}]})
+  }
+  if(/engine=tripadvisor/.test(target)){
+   return Response.json({locations:[{title:'Cafe Rio',location_id:42,location_type:'EATERY'}]})
+  }
+  if(/engine=yelp/.test(target)){
+   return Response.json({organic_results:[]})
+  }
+  throw new Error('unexpected '+target)
+ })
+ assert.equal(pack.dataId,'0xabc:0xdef')
+ assert.equal(pack.reviews.length,1)
+ assert.equal(pack.tripadvisor.length,1)
+ assert.ok(seen.some(u=>/engine=google_maps(?:&|$)/.test(u)&&!/google_maps_reviews/.test(u)))
 })
 test('yelpReviews skips when area is missing',async()=>{
  const {yelpReviews}=await import('../server.mjs')

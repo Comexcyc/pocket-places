@@ -57,6 +57,18 @@ export async function latestReviews(dataId,language,key,request=fetch){
  },'google_maps')).filter(Boolean).slice(0,5)
 }
 
+/** Normalize Tripadvisor search hits (`places` or `locations` / location_id). */
+function tripadvisorHits(payload={}){
+ const rows=[...(payload.places||[]),...(payload.locations||[])]
+ return rows.map(p=>{
+  if(!p)return null
+  const placeId=p.place_id??p.location_id
+  const type=p.place_type||p.location_type||''
+  if(placeId==null||type==='GEO'||type==='ATTRACTION_PRODUCT')return null
+  return {title:p.title||'',place_id:placeId,place_type:type}
+ }).filter(Boolean)
+}
+
 /** TripAdvisor: search by name → reviews for the best matching place_id. Soft-fails. */
 export async function tripadvisorReviews(name,area='',key,request=fetch){
  if(!key||!String(name||'').trim())return []
@@ -64,9 +76,8 @@ export async function tripadvisorReviews(name,area='',key,request=fetch){
  const search=new URLSearchParams({engine:'tripadvisor',q:query,ssrc:'a',limit:'8',api_key:key})
  const found=await request('https://serpapi.com/search.json?'+search,{signal:AbortSignal.timeout(8000)})
  if(!found.ok)return []
- const {places}=await found.json()
- const ranked=(places||[]).filter(p=>p&&p.place_id!=null&&p.place_type!=='GEO'&&p.place_type!=='ATTRACTION_PRODUCT')
- const pick=ranked.find(p=>titlesClose(p.title,name))||ranked[0]
+ const ranked=tripadvisorHits(await found.json())
+ const pick=ranked.find(p=>titlesClose(p.title,name))||ranked.find(p=>p.title)||ranked[0]
  if(!pick)return []
  const reviewsParams=new URLSearchParams({
   engine:'tripadvisor_reviews',place_id:String(pick.place_id),sort_by:'most_recent',limit:'5',api_key:key
@@ -74,12 +85,15 @@ export async function tripadvisorReviews(name,area='',key,request=fetch){
  const response=await request('https://serpapi.com/search.json?'+reviewsParams,{signal:AbortSignal.timeout(8000)})
  if(!response.ok)return []
  const {reviews}=await response.json()
- return (reviews||[]).slice(0,8).map(review=>mapReview({
-  author:review.user?.username||review.user?.name,
-  date:review.date,
-  rating:review.rating,
-  text:review.snippet||[review.title,review.text].filter(Boolean).join(' — ')
- },'tripadvisor')).filter(Boolean).slice(0,3)
+ return (reviews||[]).slice(0,8).map(review=>{
+  const who=review.author||review.user||{}
+  return mapReview({
+   author:who.username||who.display_name||who.name,
+   date:review.date,
+   rating:review.rating,
+   text:review.snippet||[review.title,review.text].filter(Boolean).join(' — ')
+  },'tripadvisor')
+ }).filter(Boolean).slice(0,3)
 }
 
 /** Yelp: needs a location string. Soft-fails when area is missing or API errors. */
@@ -110,16 +124,23 @@ export async function yelpReviews(name,area='',key,request=fetch){
  },'yelp')).filter(Boolean).slice(0,3)
 }
 
-/** In-app review pack: Maps first, then TripAdvisor / Yelp when feasible. */
+/** In-app review pack: Maps first (resolve data_id when missing), then TripAdvisor / Yelp. */
 export async function onlineReviews({dataId='',name='',area='',language='en'}={},key,request=fetch){
- const empty={reviews:[],tripadvisor:[],yelp:[]}
+ const empty={reviews:[],tripadvisor:[],yelp:[],dataId:''}
  if(!key)return empty
+ let resolvedId=String(dataId||'').replace(/%3a/i,':')
+ if(!/^0x[0-9a-f]+:0x[0-9a-f]+$/i.test(resolvedId)&&String(name||'').trim()){
+  try{
+   const hit=await mapsPlace([name,area].filter(Boolean).join(' ').trim(),language,key,request)
+   if(hit?.dataId&&/^0x[0-9a-f]+:0x[0-9a-f]+$/i.test(hit.dataId))resolvedId=hit.dataId
+  }catch{}
+ }
  const [reviews,tripadvisor,yelp]=await Promise.all([
-  latestReviews(dataId,language,key,request).catch(()=>[]),
+  latestReviews(resolvedId,language,key,request).catch(()=>[]),
   tripadvisorReviews(name,area,key,request).catch(()=>[]),
   yelpReviews(name,area,key,request).catch(()=>[])
  ])
- return {reviews,tripadvisor,yelp}
+ return {reviews,tripadvisor,yelp,dataId:resolvedId||''}
 }
 
 function mapsHostOk(hostname,pathname=''){
@@ -579,7 +600,8 @@ export function localApp(key,reviewsKey){
   }
   if(req.method==='GET'&&req.url==='/'){
    const tags=['<meta name="place-resolve" content="1">']
-   if(key||reviewsKey)tags.push('<meta name="place-search" content="brave">')
+   if(reviewsKey)tags.push('<meta name="place-search" content="serpapi">')
+   else if(key)tags.push('<meta name="place-search" content="brave">')
    return send(200,html.replace('<title>',tags.join('')+'<title>'),'text/html')
   }
   if(req.url==='/api/resolve'&&req.method==='POST'){
@@ -613,15 +635,21 @@ export function localApp(key,reviewsKey){
     return rows.length?rows:search(query,false,key).catch(()=>[])
    }
    const pack=reviewsKey
-    ?await onlineReviews({dataId,name:placeName,area:placeArea,language},reviewsKey).catch(()=>({reviews:[],tripadvisor:[],yelp:[]}))
-    :{reviews:[],tripadvisor:[],yelp:[]}
+    ?await onlineReviews({
+     dataId:typeof dataId==='string'?dataId:'',
+     name:placeName,
+     area:placeArea,
+     language
+    },reviewsKey).catch(()=>({reviews:[],tripadvisor:[],yelp:[],dataId:''}))
+    :{reviews:[],tripadvisor:[],yelp:[],dataId:''}
    const [about]=await Promise.all([web(false)])
    send(200,JSON.stringify({
     recent:[],
     about,
     reviews:pack.reviews,
     tripadvisor:pack.tripadvisor,
-    yelp:pack.yelp
+    yelp:pack.yelp,
+    dataId:pack.dataId||(typeof dataId==='string'?dataId:'')
    }),'application/json')
   }catch{send(400)}
  })

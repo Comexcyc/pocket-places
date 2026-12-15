@@ -28,14 +28,24 @@ final class PlaceResolver {
             out.put("reviews", new JSONArray());
             out.put("tripadvisor", new JSONArray());
             out.put("yelp", new JSONArray());
+            out.put("dataId", "");
             String serpKey = BuildConfig.SERPAPI_KEY == null ? "" : BuildConfig.SERPAPI_KEY.trim();
             if (serpKey.isEmpty() || serpKey.contains("paste-your")) return out.toString();
             String lang = (language == null || language.isBlank()) ? "en" : language.split("-")[0];
-            if (dataId != null && dataId.matches("(?i)0x[0-9a-f]+:0x[0-9a-f]+")) {
-                out.put("reviews", serpReviews(dataId, lang, serpKey));
+            String resolvedId = dataId == null ? "" : dataId.replaceAll("(?i)%3a", ":");
+            if (!resolvedId.matches("(?i)0x[0-9a-f]+:0x[0-9a-f]+")
+                && name != null && !name.trim().isEmpty()) {
+                String query = (area == null || area.isBlank()) ? name.trim() : (name.trim() + " " + area.trim());
+                JSONObject hit = serpMaps(query, lang, serpKey, "");
+                String hitId = hit == null ? "" : hit.optString("dataId", "");
+                if (hitId.matches("(?i)0x[0-9a-f]+:0x[0-9a-f]+")) resolvedId = hitId;
+            }
+            if (resolvedId.matches("(?i)0x[0-9a-f]+:0x[0-9a-f]+")) {
+                out.put("reviews", serpReviews(resolvedId, lang, serpKey));
             }
             out.put("tripadvisor", tripadvisorReviews(name, area, serpKey));
             out.put("yelp", yelpReviews(name, area, serpKey));
+            out.put("dataId", resolvedId);
         } catch (Exception ignored) {}
         return out.toString();
     }
@@ -255,12 +265,22 @@ final class PlaceResolver {
             JSONObject found = httpJson(search);
             if (found == null) return out;
             JSONArray places = found.optJSONArray("places");
-            if (places == null) return out;
+            JSONArray locations = found.optJSONArray("locations");
+            JSONArray ranked = new JSONArray();
+            if (places != null) {
+                for (int i = 0; i < places.length(); i++) ranked.put(places.getJSONObject(i));
+            }
+            if (locations != null) {
+                for (int i = 0; i < locations.length(); i++) ranked.put(locations.getJSONObject(i));
+            }
             JSONObject pick = null;
-            for (int i = 0; i < places.length(); i++) {
-                JSONObject place = places.getJSONObject(i);
-                String type = place.optString("place_type", "");
-                if (!place.has("place_id") || "GEO".equals(type) || "ATTRACTION_PRODUCT".equals(type)) continue;
+            for (int i = 0; i < ranked.length(); i++) {
+                JSONObject place = ranked.getJSONObject(i);
+                String type = place.optString("place_type", place.optString("location_type", ""));
+                Object placeId = place.has("place_id") ? place.get("place_id")
+                    : (place.has("location_id") ? place.get("location_id") : null);
+                if (placeId == null || "GEO".equals(type) || "ATTRACTION_PRODUCT".equals(type)) continue;
+                place.put("place_id", placeId);
                 if (titlesClose(place.optString("title"), name)) { pick = place; break; }
                 if (pick == null) pick = place;
             }
@@ -281,9 +301,14 @@ final class PlaceResolver {
                     text = title.isEmpty() ? body : (body.isEmpty() ? title : title + " — " + body);
                 }
                 if (text.isEmpty()) continue;
-                JSONObject user = review.optJSONObject("user");
+                JSONObject who = review.optJSONObject("author");
+                if (who == null) who = review.optJSONObject("user");
+                String author = "";
+                if (who != null) {
+                    author = who.optString("username", who.optString("display_name", who.optString("name", "")));
+                }
                 out.put(new JSONObject()
-                    .put("author", user == null ? "" : user.optString("username", user.optString("name", "")))
+                    .put("author", author)
                     .put("date", review.optString("date", ""))
                     .put("rating", review.optDouble("rating", 0))
                     .put("text", text)
