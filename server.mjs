@@ -466,7 +466,8 @@ export async function nominatimLookup({name='',area='',coords='',language='en'}=
    const [hit]=await response.json()
    if(hit?.display_name){
     const hitCoords=Number.isFinite(Number(hit.lat))&&Number.isFinite(Number(hit.lon))?`${hit.lat},${hit.lon}`:''
-    return {name:hit.name||name||query,area:hit.display_name,category:hit.type||hit.class||'',coords:hitCoords||coords||''}
+    const category=[hit.type,hit.class].filter(Boolean).join(' ')
+    return {name:hit.name||name||query,area:hit.display_name,category,coords:hitCoords||coords||''}
    }
   }
  }
@@ -482,7 +483,8 @@ export async function nominatimLookup({name='',area='',coords='',language='en'}=
   const data=await response.json()
   const area=data.display_name||''
   const placeName=data.name||data.address?.tourism||data.address?.amenity||data.address?.shop||''
-  return area||placeName?{name:placeName,area,category:data.type||data.class||'',coords}:null
+  const category=[data.type,data.class].filter(Boolean).join(' ')
+  return area||placeName?{name:placeName,area,category,coords}:null
  }
  return null
 }
@@ -564,7 +566,7 @@ export async function resolveMapsShare({url='',text='',locale='en'}={},braveKey=
    }
   }catch{}
  }
- if(!area||!name||!coords){
+ if(!area||!name||!coords||!category){
   try{
    const geo=await nominatimLookup({name,area,coords,language},request)
    if(geo){

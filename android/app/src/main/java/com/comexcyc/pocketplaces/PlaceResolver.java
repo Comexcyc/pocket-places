@@ -131,7 +131,7 @@ final class PlaceResolver {
             }
             area = out.optString("area", "");
             coords = out.optString("coords", "");
-            if (name.isEmpty() || area.isEmpty() || coords.isEmpty()) {
+            if (name.isEmpty() || area.isEmpty() || coords.isEmpty() || out.optString("category").isEmpty()) {
                 JSONObject geo = nominatim(name, area, coords, language == null || language.isBlank() ? "en" : language);
                 if (geo != null) {
                     if (name.isEmpty() || isConsentTitle(name)) {
@@ -763,10 +763,13 @@ final class PlaceResolver {
                 String lat = hit.optString("lat", "");
                 String lon = hit.optString("lon", "");
                 if (!lat.isEmpty() && !lon.isEmpty()) hitCoords = lat + "," + lon;
+                String type = hit.optString("type", "");
+                String klass = hit.optString("class", "");
+                String category = (type + " " + klass).trim();
                 return new JSONObject()
                     .put("name", hit.optString("name", name == null ? query : name))
                     .put("area", hit.optString("display_name", ""))
-                    .put("category", hit.optString("type", hit.optString("class", "")))
+                    .put("category", category)
                     .put("coords", hitCoords);
             }
         }
@@ -780,10 +783,12 @@ final class PlaceResolver {
         if (hit == null) return null;
         String area = hit.optString("display_name", "");
         if (area.isEmpty()) return null;
+        String type = hit.optString("type", "");
+        String klass = hit.optString("class", "");
         return new JSONObject()
             .put("name", hit.optString("name", ""))
             .put("area", area)
-            .put("category", hit.optString("type", hit.optString("class", "")))
+            .put("category", (type + " " + klass).trim())
             .put("coords", coords);
     }
 

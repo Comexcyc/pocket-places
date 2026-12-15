@@ -41,6 +41,27 @@ test('mergeResolved prefers online name/area and category hints',()=>{
  assert.equal(place.cat,1)
  assert.match(place.url,/maps\/place\/Cafe/)
 })
+test('MaMa Chicken classifies as restaurant from name or Nominatim type',()=>{
+ assert.equal(classify('MaMa Chicken'),0)
+ assert.equal(classify('fast_food amenity'),0)
+ assert.equal(classify('restaurant'),0)
+ const local=parseShare('MaMa Chicken\n'+short)
+ assert.equal(local.cat,0)
+ const long='https://www.google.com/maps/place/MaMa+Chicken/@40.847207,-73.998065,17z/data=!3m1!4b1!4m6!3m5!1s0x89c2f711c9881011:0x1acb5465b43634d4'
+ const place=mergeResolved(local,{
+  url:long,name:'MaMa Chicken',area:'252 Broad Ave, Palisades Park NJ',
+  category:'restaurant',dataId:'0x89c2f711c9881011:0x1acb5465b43634d4',coords:'40.847207,-73.998065'
+ })
+ assert.equal(place.cat,0)
+ assert.equal(place.dataId,'0x89c2f711c9881011:0x1acb5465b43634d4')
+ assert.equal(place.coords,'40.847207,-73.998065')
+})
+test('canOnlineReviews requires place-search meta (not bare PlaceReviews bridge)',()=>{
+ const match=html.match(/function canOnlineReviews\(\)\{[\s\S]*?\n\}/)
+ assert.ok(match)
+ assert.match(match[0],/meta\[name=place-search\]/)
+ assert.ok(!/PlaceReviews\?\.lookup\s*\|\|/.test(match[0]))
+})
 test('mergeResolved can auto-create from local share text when resolve is empty',()=>{
  const local=parseShare('Cafe Rio\nLisboa\n'+short)
  const place=mergeResolved(local,{})

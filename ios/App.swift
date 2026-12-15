@@ -63,6 +63,7 @@ final class PocketScene: UIResponder, UIWindowSceneDelegate, WKNavigationDelegat
             }
           });
         }};
+        """ + (!AppSecrets.serpAPIKey.isEmpty ? """
         window.PlaceReviews={lookup:function(opts){
           opts=opts||{};
           return new Promise(function(resolve,reject){
@@ -82,6 +83,7 @@ final class PocketScene: UIResponder, UIWindowSceneDelegate, WKNavigationDelegat
             }
           });
         }};
+        """ : "") + """
         window.PlaceGeocode={lookup:function(opts){
           opts=opts||{};
           return new Promise(function(resolve,reject){
@@ -297,7 +299,7 @@ enum MapsResolve {
             }
         }
         if isConsentTitle(name) { name = "" }
-        if name.isEmpty || area.isEmpty || coords.isEmpty {
+        if name.isEmpty || area.isEmpty || coords.isEmpty || category.isEmpty {
             if let geo = await nominatim(name: name, area: area, coords: coords, language: language) {
                 if name.isEmpty || isConsentTitle(name) {
                     if !isConsentTitle(geo.name) { name = geo.name }
@@ -925,7 +927,8 @@ enum MapsResolve {
                     }
                     return Geo(name: first["name"] as? String ?? name,
                                area: first["display_name"] as? String ?? "",
-                               category: (first["type"] as? String) ?? (first["class"] as? String) ?? "",
+                               category: [first["type"] as? String, first["class"] as? String]
+                                .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " "),
                                coords: hitCoords)
                 }
             }
@@ -942,7 +945,8 @@ enum MapsResolve {
         guard let dict = await nominatimJSON(components.url) as? [String: Any] else { return nil }
         return Geo(name: dict["name"] as? String ?? "",
                    area: dict["display_name"] as? String ?? "",
-                   category: (dict["type"] as? String) ?? (dict["class"] as? String) ?? "",
+                   category: [dict["type"] as? String, dict["class"] as? String]
+                    .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " "),
                    coords: coords)
     }
 

@@ -163,14 +163,16 @@ public class MainActivity extends Activity {
                     "try{PlaceResolveBridge.lookup(id,String(text||''),String(url||''));}" +
                     "catch(err){delete window.__placeResolvePending[id];clearTimeout(timer);reject(err);}" +
                     "});}};" +
-                    "window.PlaceReviews={lookup:function(opts){opts=opts||{};return new Promise(function(resolve,reject){" +
-                    "var id=Math.random().toString(36).slice(2);" +
-                    "var timer=setTimeout(function(){var p=window.__placeResolvePending[id];if(!p)return;" +
-                    "delete window.__placeResolvePending[id];p.reject(new Error('timeout'));},16000);" +
-                    "window.__placeResolvePending[id]={resolve:resolve,reject:reject,timer:timer};" +
-                    "try{PlaceResolveBridge.reviews(id,String(opts.dataId||''),String(opts.name||''),String(opts.area||''),String(opts.locale||''));}" +
-                    "catch(err){delete window.__placeResolvePending[id];clearTimeout(timer);reject(err);}" +
-                    "});}};" +
+                    (hasSerp
+                        ? "window.PlaceReviews={lookup:function(opts){opts=opts||{};return new Promise(function(resolve,reject){" +
+                          "var id=Math.random().toString(36).slice(2);" +
+                          "var timer=setTimeout(function(){var p=window.__placeResolvePending[id];if(!p)return;" +
+                          "delete window.__placeResolvePending[id];p.reject(new Error('timeout'));},16000);" +
+                          "window.__placeResolvePending[id]={resolve:resolve,reject:reject,timer:timer};" +
+                          "try{PlaceResolveBridge.reviews(id,String(opts.dataId||''),String(opts.name||''),String(opts.area||''),String(opts.locale||''));}" +
+                          "catch(err){delete window.__placeResolvePending[id];clearTimeout(timer);reject(err);}" +
+                          "});}};"
+                        : "") +
                     "window.PlaceGeocode={lookup:function(opts){opts=opts||{};return new Promise(function(resolve,reject){" +
                     "var id=Math.random().toString(36).slice(2);" +
                     "var timer=setTimeout(function(){var p=window.__placeResolvePending[id];if(!p)return;" +

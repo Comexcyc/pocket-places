@@ -211,7 +211,7 @@ nav button,#tools button{white-space:normal;line-height:1.2}
 <p id="toast" role="status" aria-live="polite"></p>
 <script id="core">
 const categories=[
- ['plate','餐馆','#ffe1cd',/餐|饭|料理|拉面|火鍋|海鲜|marisqueira|churrascaria|restaurante|pizzaria|食堂|面馆|火锅|寿司|烤|小吃|restaurant|ramen|pizza|sushi|bistro|burger|kitchen|tasca|noodle|brunch/i],
+ ['plate','餐馆','#ffe1cd',/餐|饭|料理|拉面|火鍋|海鲜|鸡|鸭|烧烤|美食|食堂|面馆|火锅|寿司|烤|小吃|marisqueira|churrascaria|restaurante|pizzaria|restaurant|ramen|pizza|sushi|bistro|burger|kitchen|tasca|noodle|brunch|chicken|food(?:[_\s-]?court)?|fast[_\s-]?food|dining|diner|eatery|grill|bbq|barbecue|pho\b|dumpling|wok|steak|taco|fried|deli|cantina|trattoria|izakaya|gastropub/i],
  ['coffee','咖啡','#f6e3c9',/咖啡|茶馆|café|cafe|coffee|espresso|roaster/i],
  ['cake','甜点','#ffdfdf',/甜|烘焙|padaria|confeitaria|nata\b|面包|蛋糕|冰淇淋|gelato|bakery|pastel|cake|patisserie/i],
  ['tree','散步','#dcefd6',/散步|公园|花园|海滩|步道|park|praia|garden|jardim|beach|miradouro/i],
@@ -1115,12 +1115,18 @@ const globeState={
 }
 const geoTried=new Set()
 let geoBusy=false
-// Coarse designed land patches (lat,lng,rx°,ry°,tilt) — illustrative, not a basemap
+// Coarse continent silhouettes (lat,lng,rx°,ry°,tilt) — readable Earth, not a tile basemap
 const landPatches=[
- [15,-90,38,22,0.2],[5,-58,28,32,-0.15],[48,-100,22,12,0.1],
- [50,10,28,16,0.05],[10,20,28,30,0.1],[0,25,22,18,-0.2],
- [45,90,40,18,0.15],[25,105,22,16,-0.05],[-25,135,22,16,0.2],
- [-15,45,18,22,0.1],[-40,150,12,8,0.3],[65,40,28,10,0],[20,78,14,12,0]
+ // Americas
+ [48,-100,26,14,0.08],[38,-95,30,16,0.05],[20,-100,18,14,0.2],[5,-72,16,20,-0.1],
+ [-10,-60,24,30,-0.12],[-35,-65,18,16,0.15],
+ // Europe / Africa
+ [55,15,22,12,0.05],[45,10,18,12,0.08],[20,15,20,28,0.05],[0,22,22,24,-0.08],[-25,25,16,18,0.1],
+ // Asia / Oceania
+ [60,90,34,12,0],[45,95,36,16,0.12],[30,105,28,18,-0.05],[15,100,18,14,0.1],
+ [22,78,16,14,0],[-20,135,20,14,0.15],[-40,145,14,10,0.25],
+ // Greenland / NZ accents
+ [72,-40,14,8,0.2],[-42,172,8,6,0.3]
 ]
 function node(tag,text){const el=document.createElement(tag);el.textContent=text;return el}
 const categoryDrawings={
@@ -1292,44 +1298,49 @@ function drawGlobeFrame(){
  atmo.addColorStop(1,'rgba(8,12,18,0)')
  ctx.fillStyle=atmo
  ctx.beginPath();ctx.arc(cx,cy,radius*1.38,0,Math.PI*2);ctx.fill()
- // Sphere ocean body
+ // Sphere ocean body — keep mid-tones readable so continents contrast (avoid pitch-black ball)
  const ocean=ctx.createRadialGradient(cx-radius*0.38,cy-radius*0.42,radius*0.08,cx+radius*0.1,cy+radius*0.15,radius*1.05)
- ocean.addColorStop(0,'#8ec4d0')
- ocean.addColorStop(0.22,'#3f7d90')
- ocean.addColorStop(0.55,'#1f4a5e')
- ocean.addColorStop(0.82,'#143344')
- ocean.addColorStop(1,'#0a1a24')
+ ocean.addColorStop(0,'#a8d4e2')
+ ocean.addColorStop(0.2,'#5fa0b4')
+ ocean.addColorStop(0.48,'#3a748c')
+ ocean.addColorStop(0.78,'#2a566a')
+ ocean.addColorStop(1,'#1a3848')
  ctx.beginPath();ctx.arc(cx,cy,radius,0,Math.PI*2);ctx.fillStyle=ocean;ctx.fill()
  ctx.save()
  ctx.beginPath();ctx.arc(cx,cy,radius,0,Math.PI*2);ctx.clip()
- // Deep water vignette
+ // Soft water vignette (lighter than before so land stays visible)
  const deep=ctx.createRadialGradient(cx+radius*0.2,cy+radius*0.35,radius*0.2,cx,cy,radius)
  deep.addColorStop(0,'rgba(6,18,28,0)')
- deep.addColorStop(1,'rgba(4,10,16,0.55)')
+ deep.addColorStop(1,'rgba(8,24,36,0.28)')
  ctx.fillStyle=deep
  ctx.fillRect(cx-radius,cy-radius,radius*2,radius*2)
- // Designed land patches projected on the sphere
+ // Continent silhouettes — opaque enough to read as land, not mysterious green blobs
  for(const [lat0,lng0,rx,ry,tilt] of landPatches){
   const samples=[]
-  for(let a=0;a<Math.PI*2;a+=Math.PI/10){
+  for(let a=0;a<Math.PI*2;a+=Math.PI/14){
    const u=Math.cos(a)*rx,v=Math.sin(a)*ry
    const lat=lat0+u*Math.cos(tilt)-v*Math.sin(tilt)
    const lng=lng0+u*Math.sin(tilt)+v*Math.cos(tilt)
    const rotated=rotateVec(latLngToVec(Math.max(-85,Math.min(85,lat)),((lng+540)%360)-180),globeState.rotX,globeState.rotY)
-   if(rotated.z<-0.05)continue
+   if(rotated.z<-0.08)continue
    samples.push(projectGlobe(rotated,cx,cy,radius))
   }
   if(samples.length<4)continue
   ctx.beginPath()
   samples.forEach((p,i)=>{if(i===0)ctx.moveTo(p.x,p.y);else ctx.lineTo(p.x,p.y)})
   ctx.closePath()
-  const mid=samples[Math.floor(samples.length/2)]
-  const land=ctx.createRadialGradient(mid.x,mid.y,0,mid.x,mid.y,radius*0.35)
-  land.addColorStop(0,'rgba(154,168,120,0.55)')
-  land.addColorStop(0.45,'rgba(86,112,88,0.42)')
-  land.addColorStop(1,'rgba(36,62,70,0)')
+  const mid=samples.reduce((a,p)=>({x:a.x+p.x/samples.length,y:a.y+p.y/samples.length}),{x:0,y:0})
+  const span=Math.max(...samples.map(p=>Math.hypot(p.x-mid.x,p.y-mid.y)),radius*0.08)
+  const land=ctx.createRadialGradient(mid.x,mid.y,0,mid.x,mid.y,span*1.15)
+  land.addColorStop(0,'rgba(198,186,132,0.92)')
+  land.addColorStop(0.35,'rgba(136,158,98,0.88)')
+  land.addColorStop(0.72,'rgba(78,118,86,0.78)')
+  land.addColorStop(1,'rgba(42,78,72,0.15)')
   ctx.fillStyle=land
   ctx.fill()
+  ctx.strokeStyle='rgba(60,90,70,0.35)'
+  ctx.lineWidth=0.8
+  ctx.stroke()
  }
  // Soft cloud wisps
  ctx.save()
@@ -1676,7 +1687,9 @@ function external(label,url){
  return a
 }
 function canOnlineReviews(){
- return !!(window.PlaceReviews?.lookup||document.querySelector('meta[name=place-search]'))
+ // Native always used to inject PlaceReviews even with an empty SERPAPI_KEY, which made
+ // flip auto-load and show “No review snippets yet”. Trust the serpapi meta only.
+ return !!document.querySelector('meta[name=place-search]')
 }
 function appendReviewBlock(parent,title,entries,locale){
  if(!entries?.length)return false
