@@ -157,14 +157,17 @@ nav button,#tools button{white-space:normal;line-height:1.2}
 #mapBar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 var(--pad) 10px;flex-wrap:wrap}
 #mapBar p{margin:0;font-size:13px;color:#565746;font-weight:540}
 #mapFit{background:#e8eee7;color:var(--pine);font-size:13px;padding:8px 12px}
-#map{height:min(68dvh,560px);min-height:280px;width:100%;border-top:1px solid #948269;border-bottom:1px solid #948269;background:#e7dfd0;touch-action:none;-webkit-user-select:none;user-select:none}
-#map .leaflet-container{font:inherit;background:#e7dfd0}
-#map .leaflet-control-zoom a{border-radius:3px!important;color:var(--ink)!important}
-#map .leaflet-popup-content{margin:10px 12px;font-size:14px;line-height:1.4}
-#map .leaflet-popup-content strong{display:block;font-size:15px;margin-bottom:2px}
-#map .pocket-pin{width:14px;height:14px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);border:2px solid #fffaf0;box-shadow:0 2px 6px #30271e55}
+#map{position:relative;height:min(72dvh,580px);min-height:300px;width:100%;border-top:1px solid #948269;border-bottom:1px solid #948269;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;background:radial-gradient(ellipse at 50% 42%,#2a4a5e 0%,#1a2a34 42%,#12181c 78%,#0c1014 100%)}
+#globe{display:block;width:100%;height:100%;cursor:grab}
+#globe:active{cursor:grabbing}
+#mapTip{position:absolute;z-index:2;min-width:140px;max-width:min(78vw,260px);padding:10px 12px;border:1px solid #948269;border-radius:4px;background:#fffaf0;box-shadow:4px 5px #0006;pointer-events:auto}
+#mapTip[hidden]{display:none!important}
+#mapTip strong{display:block;font-size:15px;margin-bottom:2px}
+#mapTip span{display:block;font-size:12px;color:#685949}
+#mapTip button{display:block;width:100%;margin-top:8px;padding:8px;background:var(--pine);color:#fff;border-radius:3px}
 #mapEmpty{text-align:center;padding:28px 16px;margin:12px var(--pad);border:1px dashed #d9cdbd;background:#ffffff66;border-radius:4px}
 @media(min-width:640px){#mapPanel{margin-left:0;margin-right:0;border-radius:4px;overflow:hidden}#map{border:1px solid #948269;border-radius:4px}#mapBar{margin-left:0;margin-right:0}}
+@media(prefers-reduced-motion:reduce){#map{background:#1a2a34}}
 </style>
 <main>
 <header><div><small>POCKET PLACES</small><h1><span data-copy="口袋好去处">口袋好去处</span></h1><p id="count"></p></div>
@@ -178,8 +181,11 @@ nav button,#tools button{white-space:normal;line-height:1.2}
 <div id="blank"><p id="hint"></p><button id="demo"><span data-copy="试试 3 个示例地点">试试 3 个示例地点</span></button></div>
 </section>
 <section id="mapPanel" hidden>
-<div id="mapBar"><p id="mapStatus" role="status"></p><button type="button" id="mapFit"><span data-copy="适配全部">适配全部</span></button></div>
-<div id="map" role="application" aria-label="收藏地点地图" data-aria-label="收藏地点地图"></div>
+<div id="mapBar"><p id="mapStatus" role="status"></p><button type="button" id="mapFit"><span data-copy="对准收藏">对准收藏</span></button></div>
+<div id="map" role="application" aria-label="收藏地点地球" data-aria-label="收藏地点地球">
+<canvas id="globe" width="600" height="600" aria-hidden="true"></canvas>
+<div id="mapTip" hidden></div>
+</div>
 <div id="mapEmpty" hidden><p id="mapHint"></p></div>
 </section>
 </main>
@@ -981,25 +987,25 @@ const words={
   "Mapa",
   "Mapa"
  ],
- "适配全部": [
-  "Fit all",
-  "Ajustar",
-  "Ajustar"
+ "对准收藏": [
+  "Focus places",
+  "Centrar locais",
+  "Centrar lugares"
  ],
- "收藏地点地图": [
-  "Saved places map",
-  "Mapa dos locais",
-  "Mapa de lugares"
+ "收藏地点地球": [
+  "Saved places globe",
+  "Globo dos locais",
+  "Globo de lugares"
  ],
- "地图上 {n} 处 · 另有 {m} 处无坐标": [
-  "{n} on map · {m} without coords",
-  "{n} no mapa · {m} sem coordenadas",
-  "{n} en el mapa · {m} sin coordenadas"
+ "地球上 {n} 处 · 另有 {m} 处无坐标": [
+  "{n} on globe · {m} without coords",
+  "{n} no globo · {m} sem coordenadas",
+  "{n} en el globo · {m} sin coordenadas"
  ],
- "地图上 {n} 处": [
-  "{n} on map",
-  "{n} no mapa",
-  "{n} en el mapa"
+ "地球上 {n} 处": [
+  "{n} on globe",
+  "{n} no globo",
+  "{n} en el globo"
  ],
  "还没有可显示的坐标。收藏含 @纬度,经度 的地图链接，或从分享解析补全。": [
   "No coordinates yet. Save a Maps link with @lat,lng, or resolve a share to fill them in.",
@@ -1011,15 +1017,10 @@ const words={
   "Abrir detalhes",
   "Abrir detalle"
  ],
- "正在加载地图…": [
-  "Loading map…",
-  "A carregar mapa…",
-  "Cargando mapa…"
- ],
- "无法加载地图库，请检查网络后重试。": [
-  "Couldn’t load the map. Check the network and try again.",
-  "Não foi possível carregar o mapa. Verifique a rede e tente de novo.",
-  "No se pudo cargar el mapa. Comprueba la red e inténtalo de nuevo."
+ "拖动旋转 · 捏合缩放": [
+  "Drag to spin · pinch to zoom",
+  "Arraste para girar · belisque para zoom",
+  "Arrastra para girar · pellizca para zoom"
  ]
 }
 const tr=(s,vars={})=>(lang==='zh'?s:words[s]?.[({en:0,pt:1,es:2})[lang]??0]||s).replace(/\{(\w+)\}/g,(m,k)=>vars[k]??m)
@@ -1037,39 +1038,11 @@ const demoCoords={
  'Time Out Market':'38.70705,-9.14568',
  'Jardim da Estrela':'38.71495,-9.15905'
 }
-let map=null,heatLayer=null,markerLayer=null,mapReady=false,mapLoading=null
-function node(tag,text){const el=document.createElement(tag);el.textContent=text;return el}
-function loadMapLibs(){
- if(typeof L!=='undefined')return Promise.resolve()
- if(mapLoading)return mapLoading
- mapLoading=new Promise((resolve,reject)=>{
-  if(!document.querySelector('link[data-pocket-leaflet]')){
-   const css=document.createElement('link')
-   css.rel='stylesheet'
-   css.href='https://unpkg.com/leaflet@1.9.4/dist/leaflet.css'
-   css.integrity='sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY='
-   css.crossOrigin=''
-   css.dataset.pocketLeaflet='1'
-   document.head.appendChild(css)
-  }
-  const leaflet=document.createElement('script')
-  leaflet.src='https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'
-  leaflet.integrity='sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo='
-  leaflet.crossOrigin=''
-  leaflet.onerror=()=>reject(new Error('leaflet'))
-  leaflet.onload=()=>{
-   if(typeof L.heatLayer==='function'){resolve();return}
-   const heat=document.createElement('script')
-   heat.src='https://unpkg.com/leaflet.heat@0.2.0/dist/leaflet-heat.js'
-   heat.crossOrigin=''
-   heat.onload=()=>resolve()
-   heat.onerror=()=>resolve()
-   document.head.appendChild(heat)
-  }
-  document.head.appendChild(leaflet)
- })
- return mapLoading
+const globeState={
+ ready:false,points:[],rotY:-0.55,rotX:0.32,zoom:1,spin:true,
+ drag:null,pinch:null,raf:0,fitted:false,hit:[],pulse:0
 }
+function node(tag,text){const el=document.createElement(tag);el.textContent=text;return el}
 const categoryDrawings={
  plate: `<path d="M12 12v11q0 3 3 4v19m3-34v10q0 4-3 5m0-16v11M51 12q-5 5-5 17h5v17" fill="none" stroke="#80523c" stroke-width="2.4" stroke-linecap="round"/><ellipse cx="32" cy="31" rx="14" ry="15" fill="#b99577"/><circle cx="32" cy="29" r="14" fill="url(#COLOR)"/><circle cx="32" cy="29" r="9" fill="#f3d9b8" stroke="#c49b78"/><path d="M22 24q3-6 10-7" fill="none" stroke="#fffae9" stroke-width="2" stroke-linecap="round"/>`,
  coffee: `<ellipse cx="31" cy="44" rx="23" ry="6" fill="#c49170"/><ellipse cx="31" cy="42" rx="23" ry="6" fill="#f9ddb8"/><path d="M44 23h5c9 0 7 12-6 13" fill="none" stroke="#925041" stroke-width="5"/><path d="M14 22h32l-3 15q-3 8-13 8t-13-8z" fill="url(#COLOR)"/><ellipse cx="30" cy="22" rx="16" ry="5.5" fill="#ffe2c4"/><ellipse cx="30" cy="22" rx="12.5" ry="3.3" fill="#573627"/><path d="M25 14c-6-4 4-5 0-10m11 10c-6-4 4-5 0-10" fill="none" stroke="#947055" stroke-width="1.5" stroke-linecap="round"/>`,
@@ -1110,48 +1083,254 @@ function setView(next){
  $('modeMap').setAttribute('aria-pressed',view==='map')
  $('browse').hidden=view!=='list'
  $('mapPanel').hidden=view!=='map'
- if(view==='map'){
-  void openMap()
- }else if(map){
-  queueMicrotask(()=>map.invalidateSize())
+ if(view==='map')openGlobe(true)
+ else stopGlobeLoop()
+}
+function latLngToVec(lat,lng){
+ const φ=lat*Math.PI/180, λ=lng*Math.PI/180
+ return {x:Math.cos(φ)*Math.cos(λ),y:Math.sin(φ),z:Math.cos(φ)*Math.sin(λ)}
+}
+function rotateVec(v,rotX,rotY){
+ const cy=Math.cos(rotY),sy=Math.sin(rotY)
+ let x=v.x*cy-v.z*sy, z=v.x*sy+v.z*cy, y=v.y
+ const cx=Math.cos(rotX),sx=Math.sin(rotX)
+ const y2=y*cx-z*sx, z2=y*sx+z*cx
+ return {x,y:y2,z:z2}
+}
+function focusGlobe(points){
+ if(!points.length){globeState.rotY=-0.55;globeState.rotX=0.32;globeState.zoom=1;return}
+ const avg={x:0,y:0,z:0}
+ for(const p of points){
+  const v=latLngToVec(p.lat,p.lng)
+  avg.x+=v.x;avg.y+=v.y;avg.z+=v.z
  }
-}
-async function openMap(){
- $('mapStatus').textContent=tr('正在加载地图…')
- try{
-  await loadMapLibs()
-  ensureMap()
-  syncMap(true)
- }catch{
-  $('mapEmpty').hidden=false
-  $('mapHint').textContent=tr('无法加载地图库，请检查网络后重试。')
-  $('mapStatus').textContent=tr('无法加载地图库，请检查网络后重试。')
+ avg.x/=points.length;avg.y/=points.length;avg.z/=points.length
+ const len=Math.hypot(avg.x,avg.y,avg.z)||1
+ avg.x/=len;avg.y/=len;avg.z/=len
+ globeState.rotY=Math.atan2(avg.z,avg.x)
+ globeState.rotX=Math.asin(Math.max(-0.85,Math.min(0.85,avg.y)))
+ let spread=0
+ for(const p of points){
+  const v=latLngToVec(p.lat,p.lng)
+  spread=Math.max(spread,1-(v.x*avg.x+v.y*avg.y+v.z*avg.z))
  }
+ globeState.zoom=Math.max(1,Math.min(2.35,1.15+(points.length===1?0.55:spread*2.2)))
 }
-function ensureMap(){
- if(map){mapReady=true;return}
- if(typeof L==='undefined'){mapReady=false;return}
- map=L.map('map',{zoomControl:true,attributionControl:true,maxZoom:18})
- L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{
-  maxZoom:19,
-  attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
- }).addTo(map)
- markerLayer=L.layerGroup().addTo(map)
- map.setView([20,0],2)
- mapReady=true
- map.on('moveend zoomend',()=>{
-  $('map').dataset.zoom=String(map.getZoom())
- })
+function hideGlobeTip(){$('mapTip').hidden=true;$('mapTip').replaceChildren()}
+function showGlobeTip(point,sx,sy){
+ const tip=$('mapTip')
+ tip.replaceChildren()
+ tip.append(node('strong',point.x.name))
+ if(point.x.area)tip.append(node('span',point.x.area))
+ const open=node('button',tr('打开详情'))
+ open.type='button'
+ open.onclick=()=>{
+  hideGlobeTip()
+  setView('list')
+  const card=[...$('list').children].find(el=>el.querySelector('.front strong')?.textContent===point.x.name)
+  card?.querySelector('.front')?.click()
+ }
+ tip.append(open)
+ const box=$('map').getBoundingClientRect()
+ const left=Math.max(8,Math.min(box.width-168,sx+14))
+ const top=Math.max(8,Math.min(box.height-110,sy-24))
+ tip.style.left=left+'px'
+ tip.style.top=top+'px'
+ tip.hidden=false
 }
-function syncMap(fit=false){
+function sizeGlobeCanvas(){
+ const canvas=$('globe'),host=$('map')
+ const dpr=Math.min(window.devicePixelRatio||1,2)
+ const w=Math.max(280,host.clientWidth),h=Math.max(280,host.clientHeight)
+ canvas.width=Math.round(w*dpr)
+ canvas.height=Math.round(h*dpr)
+ canvas.style.width=w+'px'
+ canvas.style.height=h+'px'
+ return {canvas,ctx:canvas.getContext('2d'),w,h,dpr}
+}
+function projectGlobe(v,cx,cy,radius){
+ return {x:cx+v.x*radius,y:cy-v.y*radius,z:v.z,front:v.z>0.02}
+}
+function drawGlobeFrame(){
  if(view!=='map')return
- ensureMap()
- if(!mapReady){
-  $('mapStatus').textContent=tr('还没有可显示的坐标。收藏含 @纬度,经度 的地图链接，或从分享解析补全。')
-  $('mapEmpty').hidden=false
-  $('mapHint').textContent=tr('还没有可显示的坐标。收藏含 @纬度,经度 的地图链接，或从分享解析补全。')
-  return
+ const {canvas,ctx,w,h,dpr}=sizeGlobeCanvas()
+ ctx.setTransform(dpr,0,0,dpr,0,0)
+ ctx.clearRect(0,0,w,h)
+ const cx=w/2,cy=h*0.48
+ const radius=Math.min(w,h)*0.36*globeState.zoom
+ const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches
+ globeState.pulse=(globeState.pulse+0.045)%(Math.PI*2)
+ // Soft stage glow behind the sphere
+ const glow=ctx.createRadialGradient(cx,cy,radius*0.2,cx,cy,radius*1.55)
+ glow.addColorStop(0,'#3d6a7a55')
+ glow.addColorStop(0.45,'#1c334055')
+ glow.addColorStop(1,'#0000')
+ ctx.fillStyle=glow
+ ctx.beginPath();ctx.arc(cx,cy,radius*1.55,0,Math.PI*2);ctx.fill()
+ // Sphere body
+ const ocean=ctx.createRadialGradient(cx-radius*0.35,cy-radius*0.4,radius*0.1,cx,cy,radius)
+ ocean.addColorStop(0,'#6fa3b0')
+ ocean.addColorStop(0.35,'#355f72')
+ ocean.addColorStop(0.78,'#243e52')
+ ocean.addColorStop(1,'#152636')
+ ctx.beginPath();ctx.arc(cx,cy,radius,0,Math.PI*2);ctx.fillStyle=ocean;ctx.fill()
+ // Stylized land bands (not geographic tiles — designed surface)
+ ctx.save()
+ ctx.beginPath();ctx.arc(cx,cy,radius,0,Math.PI*2);ctx.clip()
+ for(let band=-4;band<=4;band++){
+  const y=cy+band*radius*0.18
+  const amp=radius*(0.55+0.08*Math.sin(globeState.rotY*2+band))
+  ctx.beginPath()
+  ctx.moveTo(cx-amp,y)
+  ctx.bezierCurveTo(cx-amp*0.4,y-radius*0.08,cx+amp*0.2,y+radius*0.1,cx+amp,y+radius*0.02)
+  ctx.bezierCurveTo(cx+amp*0.5,y+radius*0.12,cx-amp*0.3,y+radius*0.14,cx-amp,y)
+  ctx.fillStyle=band%2===0?'#3d5a4688':'#4a6b5280'
+  ctx.fill()
  }
+ // Meridians / parallels for a globe read
+ ctx.strokeStyle='#f5ebd822'
+ ctx.lineWidth=1
+ for(let i=-2;i<=2;i++){
+  const lat=i*28
+  ctx.beginPath()
+  for(let lon=-180;lon<=180;lon+=6){
+   const p=projectGlobe(rotateVec(latLngToVec(lat,lon),globeState.rotX,globeState.rotY),cx,cy,radius)
+   if(lon===-180)ctx.moveTo(p.x,p.y);else if(p.front)ctx.lineTo(p.x,p.y)
+  }
+  ctx.stroke()
+ }
+ for(let lon=-150;lon<=150;lon+=30){
+  ctx.beginPath()
+  for(let lat=-80;lat<=80;lat+=4){
+   const p=projectGlobe(rotateVec(latLngToVec(lat,lon),globeState.rotX,globeState.rotY),cx,cy,radius)
+   if(lat===-80)ctx.moveTo(p.x,p.y);else if(p.front)ctx.lineTo(p.x,p.y)
+  }
+  ctx.stroke()
+ }
+ // Heat blobs + pins (front hemisphere only, back faintly)
+ const hits=[]
+ const dens=new Map()
+ for(const point of globeState.points){
+  const key=point.lat.toFixed(1)+','+point.lng.toFixed(1)
+  dens.set(key,(dens.get(key)||0)+1)
+ }
+ for(const point of globeState.points){
+  const rotated=rotateVec(latLngToVec(point.lat,point.lng),globeState.rotX,globeState.rotY)
+  const p=projectGlobe(rotated,cx,cy,radius)
+  const weight=dens.get(point.lat.toFixed(1)+','+point.lng.toFixed(1))||1
+  const alpha=p.front?0.55+Math.min(0.35,weight*0.12):0.08
+  const bloom=8+weight*5+(p.front?4*Math.sin(globeState.pulse):0)
+  if(p.front||rotated.z>-0.15){
+   const heat=ctx.createRadialGradient(p.x,p.y,0,p.x,p.y,bloom*1.8)
+   heat.addColorStop(0,`rgba(232,193,108,${alpha})`)
+   heat.addColorStop(0.35,`rgba(169,67,49,${alpha*0.85})`)
+   heat.addColorStop(1,'rgba(36,62,82,0)')
+   ctx.fillStyle=heat
+   ctx.beginPath();ctx.arc(p.x,p.y,bloom*1.8,0,Math.PI*2);ctx.fill()
+  }
+  if(p.front){
+   const tint=categories[point.x.cat]?.[2]||'#a94331'
+   ctx.beginPath();ctx.arc(p.x,p.y,4.2,0,Math.PI*2)
+   ctx.fillStyle=tint;ctx.fill()
+   ctx.strokeStyle='#fffaf0';ctx.lineWidth=1.4;ctx.stroke()
+   hits.push({point,x:p.x,y:p.y,r:14})
+  }
+ }
+ globeState.hit=hits
+ // Specular rim + atmosphere for slight 3D
+ const rim=ctx.createRadialGradient(cx-radius*0.45,cy-radius*0.5,radius*0.05,cx,cy,radius)
+ rim.addColorStop(0,'#ffffff55')
+ rim.addColorStop(0.22,'#ffffff14')
+ rim.addColorStop(0.55,'#0000')
+ rim.addColorStop(0.82,'#0000')
+ rim.addColorStop(1,'#0a121866')
+ ctx.beginPath();ctx.arc(cx,cy,radius,0,Math.PI*2);ctx.fillStyle=rim;ctx.fill()
+ ctx.beginPath();ctx.arc(cx,cy,radius,0,Math.PI*2)
+ ctx.strokeStyle='#e8c16c55';ctx.lineWidth=2;ctx.stroke()
+ ctx.restore()
+ // Ground shadow under the sphere
+ ctx.fillStyle='#00000055'
+ ctx.beginPath();ctx.ellipse(cx,cy+radius*0.92,radius*0.62,radius*0.12,0,0,Math.PI*2);ctx.fill()
+ if(globeState.spin&&!globeState.drag&&!globeState.pinch&&!reduce){
+  globeState.rotY+=0.0032
+ }
+}
+function stopGlobeLoop(){
+ if(globeState.raf){cancelAnimationFrame(globeState.raf);globeState.raf=0}
+}
+function startGlobeLoop(){
+ stopGlobeLoop()
+ const tick=()=>{
+  if(view!=='map'){globeState.raf=0;return}
+  drawGlobeFrame()
+  globeState.raf=requestAnimationFrame(tick)
+ }
+ globeState.raf=requestAnimationFrame(tick)
+}
+function bindGlobeOnce(){
+ if(globeState.ready)return
+ const canvas=$('globe')
+ const pointFromEvent=e=>{
+  const box=canvas.getBoundingClientRect()
+  const t=e.touches?e.touches[0]:e
+  return {x:t.clientX-box.left,y:t.clientY-box.top}
+ }
+ const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y)
+ canvas.addEventListener('pointerdown',e=>{
+  if(e.button&&e.button!==0)return
+  hideGlobeTip()
+  canvas.setPointerCapture?.(e.pointerId)
+  globeState.drag={x:e.clientX,y:e.clientY,rotX:globeState.rotX,rotY:globeState.rotY,moved:false}
+  globeState.spin=false
+ })
+ canvas.addEventListener('pointermove',e=>{
+  if(!globeState.drag)return
+  const dx=e.clientX-globeState.drag.x,dy=e.clientY-globeState.drag.y
+  if(Math.hypot(dx,dy)>4)globeState.drag.moved=true
+  globeState.rotY=globeState.drag.rotY+dx*0.005
+  globeState.rotX=Math.max(-1.1,Math.min(1.1,globeState.drag.rotX+dy*0.004))
+ })
+ canvas.addEventListener('pointerup',e=>{
+  if(!globeState.drag)return
+  const wasDrag=globeState.drag
+  globeState.drag=null
+  globeState.spin=true
+  if(wasDrag.moved)return
+  const local=pointFromEvent(e)
+  const hit=globeState.hit.find(h=>Math.hypot(h.x-local.x,h.y-local.y)<=h.r)
+  if(hit)showGlobeTip(hit.point,hit.x,hit.y)
+ })
+ canvas.addEventListener('pointercancel',()=>{globeState.drag=null;globeState.spin=true})
+ canvas.addEventListener('wheel',e=>{
+  e.preventDefault()
+  globeState.zoom=Math.max(0.85,Math.min(2.5,globeState.zoom*(e.deltaY>0?0.94:1.06)))
+ },{passive:false})
+ canvas.addEventListener('touchstart',e=>{
+  if(e.touches.length===2){
+   const a=pointFromEvent({touches:[e.touches[0]]}),b=pointFromEvent({touches:[e.touches[1]]})
+   globeState.pinch={dist:dist(a,b),zoom:globeState.zoom}
+   globeState.drag=null
+   globeState.spin=false
+  }
+ },{passive:true})
+ canvas.addEventListener('touchmove',e=>{
+  if(e.touches.length===2&&globeState.pinch){
+   e.preventDefault()
+   const a={x:e.touches[0].clientX,y:e.touches[0].clientY}
+   const b={x:e.touches[1].clientX,y:e.touches[1].clientY}
+   const box=canvas.getBoundingClientRect()
+   a.x-=box.left;a.y-=box.top;b.x-=box.left;b.y-=box.top
+   const scale=dist(a,b)/(globeState.pinch.dist||1)
+   globeState.zoom=Math.max(0.85,Math.min(2.5,globeState.pinch.zoom*scale))
+  }
+ },{passive:false})
+ canvas.addEventListener('touchend',()=>{globeState.pinch=null;if(!globeState.drag)globeState.spin=true})
+ window.addEventListener('resize',()=>{if(view==='map')drawGlobeFrame()})
+ globeState.ready=true
+}
+function syncGlobe(fit=false){
+ if(view!=='map')return
+ bindGlobeOnce()
  const rows=filteredRows()
  const pinned=rows.map(x=>{
   const coords=placeCoords(x)
@@ -1161,44 +1340,22 @@ function syncMap(fit=false){
  }).filter(Boolean)
  const missing=rows.length-pinned.length
  $('mapStatus').textContent=pinned.length
-  ?(missing?tr('地图上 {n} 处 · 另有 {m} 处无坐标',{n:pinned.length,m:missing}):tr('地图上 {n} 处',{n:pinned.length}))
+  ?(missing?tr('地球上 {n} 处 · 另有 {m} 处无坐标',{n:pinned.length,m:missing}):tr('地球上 {n} 处',{n:pinned.length}))
+  +(pinned.length?' · '+tr('拖动旋转 · 捏合缩放'):'')
   :tr('还没有可显示的坐标。收藏含 @纬度,经度 的地图链接，或从分享解析补全。')
- $('mapEmpty').hidden=!!pinned.length
+ $('mapEmpty').hidden=!!pinned.length||!rows.length
  $('mapHint').textContent=tr('还没有可显示的坐标。收藏含 @纬度,经度 的地图链接，或从分享解析补全。')
- if(heatLayer){map.removeLayer(heatLayer);heatLayer=null}
- markerLayer.clearLayers()
- if(!pinned.length){
-  map.setView([20,0],2)
-  queueMicrotask(()=>map.invalidateSize())
-  return
+ globeState.points=pinned
+ if(fit||!globeState.fitted){
+  focusGlobe(pinned)
+  globeState.fitted=true
  }
- const heat=pinned.map(({lat,lng})=>([lat,lng,1]))
- if(typeof L.heatLayer==='function'){
-  heatLayer=L.heatLayer(heat,{radius:28,blur:22,maxZoom:16,minOpacity:.35,gradient:{.2:'#f6e8cd',.45:'#e8c16c',.7:'#a94331',1:'#243e52'}}).addTo(map)
- }
- for(const point of pinned){
-  const tint=categories[point.x.cat]?.[2]||'#a94331'
-  const icon=L.divIcon({className:'',html:`<div class="pocket-pin" style="background:${tint}"></div>`,iconSize:[14,14],iconAnchor:[7,14],popupAnchor:[0,-12]})
-  const marker=L.marker([point.lat,point.lng],{icon,title:point.x.name})
-  const wrap=document.createElement('div')
-  wrap.append(node('strong',point.x.name))
-  if(point.x.area)wrap.append(node('span',point.x.area))
-  const open=node('button',tr('打开详情'))
-  open.type='button'
-  open.style.cssText='display:block;margin-top:8px;width:100%;background:var(--pine);color:white;padding:8px'
-  open.onclick=()=>{setView('list');const card=[...$('list').children].find(el=>el.querySelector('strong')?.textContent===point.x.name);card?.querySelector('.front')?.click()}
-  wrap.append(open)
-  marker.bindPopup(wrap)
-  markerLayer.addLayer(marker)
- }
- queueMicrotask(()=>{
-  map.invalidateSize()
-  if(fit||!map._pocketFitted){
-   const bounds=L.latLngBounds(pinned.map(p=>[p.lat,p.lng]))
-   map.fitBounds(bounds.pad(pinned.length===1?0.35:0.18),{maxZoom:14,animate:!matchMedia('(prefers-reduced-motion: reduce)').matches})
-   map._pocketFitted=true
-  }
- })
+ hideGlobeTip()
+ startGlobeLoop()
+}
+function openGlobe(fit=false){
+ if(fit)globeState.fitted=false
+ syncGlobe(true)
 }
 function render(){
  $('count').textContent=items.length?tr('已收藏 {n} 处 · {m} 处想去',{n:items.length,m:items.filter(x=>x.stage===0).length}):tr('把喜欢的地方，装进口袋。')
@@ -1223,10 +1380,8 @@ function render(){
  $('modeMap').setAttribute('aria-pressed',view==='map')
  $('browse').hidden=view!=='list'
  $('mapPanel').hidden=view!=='map'
- if(view==='map'){
-  if(map)map._pocketFitted=false
-  void openMap()
- }
+ if(view==='map')openGlobe(true)
+ else stopGlobeLoop()
 }
 function external(label,url){
  const a=node('a',label+' ↗')
@@ -1556,7 +1711,7 @@ async function ingestShare(text){
 function commit(next){
  try{localStorage.setItem(key,JSON.stringify(next))}
  catch{alert(tr('无法写入本机存储，请检查可用空间。'));return false}
- items=next;group=stage=-1;$('search').value='';if(map)map._pocketFitted=false;render();return true
+ items=next;group=stage=-1;$('search').value='';globeState.fitted=false;render();return true
 }
 $('form').onsubmit=e=>{
  e.preventDefault()
@@ -1576,7 +1731,7 @@ $('cat').onchange=()=>auto=false
 $('search').oninput=render
 $('modeList').onclick=()=>setView('list')
 $('modeMap').onclick=()=>setView('map')
-$('mapFit').onclick=()=>{if(map){map._pocketFitted=false;syncMap(true)}}
+$('mapFit').onclick=()=>{globeState.fitted=false;syncGlobe(true)}
 $('demo').onclick=()=>commit([['Manteigaria',2,2,'趁热吃蛋挞'],['Time Out Market',0,0,'周末约朋友一起吃'],['Jardim da Estrela',3,1,'带本书来晒太阳']].map(([name,cat,stage,note])=>({name,cat,stage,note:'示例 · '+note,url:'',area:'Lisboa',coords:demoCoords[name]||''})))
 categories.forEach(c=>$('cat').add(new Option(tr(c[1]))))
 states.forEach(s=>$('status').add(new Option(s)))
