@@ -19,10 +19,21 @@ final class PocketScene: UIResponder, UIWindowSceneDelegate, WKNavigationDelegat
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
         guard let scene = scene as? UIWindowScene else { return }
+        let paper = UIColor(red: 245 / 255, green: 235 / 255, blue: 216 / 255, alpha: 1)
         let root = UIViewController()
-        root.view.backgroundColor = .white
+        root.view.backgroundColor = paper
         web.navigationDelegate = self
         web.uiDelegate = self
+        web.isOpaque = true
+        web.backgroundColor = paper
+        web.scrollView.backgroundColor = paper
+        web.scrollView.bounces = false
+        web.scrollView.alwaysBounceVertical = false
+        web.scrollView.showsHorizontalScrollIndicator = false
+        web.scrollView.contentInsetAdjustmentBehavior = .never
+        web.scrollView.minimumZoomScale = 1
+        web.scrollView.maximumZoomScale = 1
+        web.allowsLinkPreview = false
         let language = Locale.preferredLanguages.first ?? "en"
         if let data = try? JSONEncoder().encode(language), let serialized = String(data: data, encoding: .utf8) {
             let languageScript = WKUserScript(source: "window.deviceLanguage = " + serialized,
@@ -49,8 +60,12 @@ final class PocketScene: UIResponder, UIWindowSceneDelegate, WKNavigationDelegat
         web.configuration.userContentController.add(self, name: "placeResolve")
         root.view.addSubview(web)
         web.translatesAutoresizingMaskIntoConstraints = false
-        let guide = root.view.safeAreaLayoutGuide
-        NSLayoutConstraint.activate([web.topAnchor.constraint(equalTo: guide.topAnchor), web.bottomAnchor.constraint(equalTo: guide.bottomAnchor), web.leadingAnchor.constraint(equalTo: guide.leadingAnchor), web.trailingAnchor.constraint(equalTo: guide.trailingAnchor)])
+        NSLayoutConstraint.activate([
+            web.topAnchor.constraint(equalTo: root.view.topAnchor),
+            web.bottomAnchor.constraint(equalTo: root.view.bottomAnchor),
+            web.leadingAnchor.constraint(equalTo: root.view.leadingAnchor),
+            web.trailingAnchor.constraint(equalTo: root.view.trailingAnchor)
+        ])
         window = UIWindow(windowScene: scene)
         window?.rootViewController = root
         window?.makeKeyAndVisible()

@@ -30,14 +30,27 @@ public class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
+        final int paper = 0xFFF5EBD8;
         view = new WebView(this);
+        view.setBackgroundColor(paper);
+        view.setOverScrollMode(android.view.View.OVER_SCROLL_NEVER);
+        view.setHorizontalScrollBarEnabled(false);
         view.setOnApplyWindowInsetsListener((v, insets) -> {
             v.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
                 insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
             return insets;
         });
         setContentView(view);
-        view.getSettings().setJavaScriptEnabled(true);
+        getWindow().getDecorView().setBackgroundColor(paper);
+        WebSettings settings = view.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setAllowFileAccess(false);
+        settings.setSupportZoom(false);
+        settings.setBuiltInZoomControls(false);
+        settings.setDisplayZoomControls(false);
+        settings.setLoadWithOverviewMode(true);
+        settings.setUseWideViewPort(true);
         view.addJavascriptInterface(new Object() {
             @JavascriptInterface public String language() {
                 return getResources().getConfiguration().getLocales().get(0).toLanguageTag();
@@ -53,8 +66,6 @@ public class MainActivity extends Activity {
                 }, "place-resolve").start();
             }
         }, "PlaceResolveBridge");
-        view.getSettings().setDomStorageEnabled(true);
-        view.getSettings().setAllowFileAccess(false);
         view.setWebChromeClient(new WebChromeClient() {
             @Override public boolean onShowFileChooser(WebView web, ValueCallback<Uri[]> callback,
                                                        FileChooserParams params) {
