@@ -3,7 +3,7 @@ const assert=require('node:assert/strict')
 const html=require('node:fs').readFileSync(__dirname+'/../web/index.html','utf8')
 const scripts=[...html.matchAll(/<script[^>]*>([^]*?)<\/script>/g)]
 scripts.forEach(s=>new Function(s[1]))
-const {classify,extract,parseShare,placeFromShare,mergeResolved,coordsFromMapsUrl,normalizeCoords}=new Function(scripts[0][1]+';return {classify,extract,parseShare,placeFromShare,mergeResolved,coordsFromMapsUrl,normalizeCoords}')()
+const {classify,extract,parseShare,placeFromShare,mergeResolved,coordsFromMapsUrl,normalizeCoords,ratingFromShareHints}=new Function(scripts[0][1]+';return {classify,extract,parseShare,placeFromShare,mergeResolved,coordsFromMapsUrl,normalizeCoords,ratingFromShareHints}')()
 const short='https://maps.app.goo.gl/xyz'
 for(const [raw,name,cat] of [
  [short,'',5],['Cafe Rio · Lisboa\n'+short,'Cafe Rio',1],
@@ -19,9 +19,15 @@ test('parseShare fills name, area and category from Maps share text',()=>{
  assert.equal(p.area,'Rua da Prata 52, Lisboa')
  assert.equal(p.cat,1)
  assert.equal(p.note,'')
+ assert.equal(p.rating,4.8)
  assert.equal(parseShare('Cafe Rio · Lisboa\n'+short).area,'Lisboa')
  assert.equal(parseShare('Check out Sushi Bar.\n'+short).name,'Sushi Bar')
  assert.equal(parseShare('Jardim Verde\n3.9 (120) · Park\n'+short).cat,3)
+})
+test('share text rating is captured without any API key',()=>{
+ assert.equal(ratingFromShareHints(['4.5 ★★★★☆ · Korean restaurant']),4.5)
+ assert.equal(parseShare('MaMa Chicken\n4.5 ★★★★☆ (120)\n252 Broad Ave\n'+short).rating,4.5)
+ assert.equal(placeFromShare('MaMa Chicken\n4.5 ★★★★☆\n252 Broad Ave\n'+short).rating,4.5)
 })
 test('placeFromShare creates want-to-go records and skips nameless short links',()=>{
  assert.equal(placeFromShare(short),null)

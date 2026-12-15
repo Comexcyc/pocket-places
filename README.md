@@ -10,21 +10,15 @@
 
 ## 地点介绍与口碑
 
-翻面可阅读三张里斯本示例卡的中文摘记，标注日期和出处，内容为手工整理的快照。自建地点不套用示例评价。有评价后端时，翻面在应用内显示 **Google Maps** 评价摘记，并尽量附带 **Tripadvisor / Yelp** 片段。缺 `data_id` 时会先用店名+位置查 Maps 再拉评价。无后端时点「查找百科介绍」查 Wikipedia，可选打开 Tripadvisor / Yelp 网页。同名分店仍可能对错地点。
+翻面可阅读三张里斯本示例卡的中文摘记（手工快照）。自建地点走**无密钥**路径：
 
-分享入库时会展开短链并补全店名、地址、分类。**手机用户无需在 App 里填写任何 API 密钥。**
+| 能显示 | 不能显示（无 API 时） |
+|--------|------------------------|
+| 地图分享文案里的**评分**（如 `4.5 ★`） | Google / Tripadvisor / Yelp **评价正文摘记**（不抓取、不违反服务条款） |
+| 能匹配到的 **Wikipedia** 简介（同名分店可能对错） | 实时「最新评价」流 |
+| 打开 Tripadvisor / Yelp / 网页搜索的**链接** | 需要付费 Places / SerpAPI 才能拿到的结构化点评 |
 
-### 发布者只做一次（Yingcan）
-
-我们无法替你注册 SerpAPI 账号。你在 [serpapi.com](https://serpapi.com/) 自行创建账户并复制 API key，然后：
-
-1. 把该 key 设到**服务器或 CI 环境变量** `SERPAPI_KEY`（不要写进 App 界面、不要提交进公开 git）  
-2. 启动托管 Places API：`SERPAPI_KEY=… PLACE_API_PUBLIC=1 npm run api`（或 `Dockerfile`）  
-3. 把 HTTPS 根地址写入客户端 **`PLACE_API_BASE`**（`ios/Secrets.plist` / `android/secrets.properties` / release CI）并打 release 包  
-
-之后手机用户零配置即可翻面看到评价。可选：在 [Cursor Apps → App Secrets](https://cursor.com/dashboard/apps/security/secrets) 填同名 `SERPAPI_KEY`，本地/托管 `server.mjs` 会读 `process.env.SERPAPI_KEY`。备选：无独立主机时，仅在 CI 注入 `SERPAPI_KEY` 打进二进制（密钥可被提取，不如托管代理）。
-
-可选：网页端再设 `BRAVE_SEARCH_API_KEY` 作简介兜底。查询不包含私人备注。
+分享入库会展开短链并补全店名、地址、分类；地图页用自带大陆轮廓 + 地址自动定位钉点。**不要求任何人配置 SerpAPI / Google Places 密钥。** 若发布者自行部署了可选 Places API，应用内才会多显示评价摘记；那是增强项，不是核心体验。
 
 ## 导入 Google Maps 收藏
 
@@ -39,17 +33,16 @@
 
 这是源码首版，iOS 已通过未签名编译，Android 尚未编译，双方均未真机验证。网页单独打开时支持粘贴，安装原生版本后才有系统分享入口。
 
-- **Android：** 发布者在 `android/secrets.properties` 写好 `PLACE_API_BASE`（见上）。JDK 17、SDK 35、Gradle 8.11.1，在 `android/` 运行 `gradle :app:assembleDebug`，安装 debug APK。Google Maps → 分享 → 口袋好去处 → 打开应用：应 toast 后直接出现卡片（含地址；有 Places API 时翻面可见评价摘记）。
-- **iPhone：** 发布者在 `ios/Secrets.plist` 写好 `PLACE_API_BASE`。用 Xcode 打开 `ios/PocketPlaces.xcodeproj`，配置签名与 App Group（`Places.entitlements` 与 Swift 中的 `group.com.comexcyc.pocketplaces` 保持一致）。装主应用后：地图分享 → 打开口袋好去处 → 零填表入库。仅完全无法解析店名时才出表单。
+- **Android：** JDK 17、SDK 35、Gradle 8.11.1，在 `android/` 运行 `gradle :app:assembleDebug`，安装 debug APK。Google Maps → 分享 → 口袋好去处 → 打开应用：应 toast 后直接出现卡片（含地址）。
+- **iPhone：** 用 Xcode 打开 `ios/PocketPlaces.xcodeproj`，配置签名与 App Group（`Places.entitlements` 与 Swift 中的 `group.com.comexcyc.pocketplaces` 保持一致）。装主应用后：地图分享 → 打开口袋好去处 → 零填表入库。仅完全无法解析店名时才出表单。
 - 两端共享 `web/index.html`。收藏在各自 WebView 本地；卸载/清数据会丢。点地图链接交系统打开。
 
 ## 验证
 
-1. `node --test tests/core.test.cjs`
-2. **真机（主路径）：** 发布者已设 `PLACE_API_BASE`（或 CI `SERPAPI_KEY`）→ 安装包 → Google Maps 分享到口袋好去处 → toast「已联网补全并收藏」→ 卡片 → 翻面有评价摘记；地图页应出现坐标钉
-3. 未部署代理且未注入密钥时：仍应自动收藏店名/地址（Nominatim），评价走百科/外链；分类仍可由店名关键词识别（如 MaMa Chicken → 餐馆）
-4. 另查冷启动收分享、连续分享、取消、重启后保留；地图页大陆轮廓可读
+1. `npm test`（或 `node --test tests/core.test.cjs`）
+2. **真机（主路径，无密钥）：** 安装包 → Google Maps 分享 → toast 收藏 → 卡片分类正确（如 MaMa Chicken → 餐馆）→ 翻面见分享评分（若有）/ 百科或外链 → 地图页有大陆轮廓与坐标钉
+3. 另查冷启动收分享、连续分享、取消、重启后保留
 
-## 语言和最新评价
+## 语言
 
-界面随设备语言使用简体中文、英语、葡萄牙语或西班牙语。原生分享与网页服务在配置 **SERPAPI_KEY** 后都会按设备语言拉取 Maps 评价（译文优先）；翻面「载入 / 刷新应用内评价」还会尝试 Tripadvisor 与 Yelp。无密钥时用 Nominatim + Wikipedia。
+界面随设备语言使用简体中文、英语、葡萄牙语或西班牙语。无密钥时用 Nominatim（地址）+ Wikipedia（介绍）+ 分享文案评分。

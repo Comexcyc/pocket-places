@@ -281,9 +281,21 @@ function extract(raw){
   return {url,name:split.name||title,area:split.area||'',coords:coordsFromMapsUrl(url)}
  }catch{return {url:'',name:'',area:'',coords:''}}
 }
+function ratingFromShareHints(hints=[]){
+ for(const line of hints){
+  const text=String(line||'')
+  const starred=text.match(/(\d+(?:[.,]\d+)?)\s*[★⭐]/)
+  const plain=text.match(/^\s*(\d+(?:[.,]\d+)?)\s*(?:\/\s*5)?(?:\s*[\(（]|\s*[·|]|$)/)
+  const hit=starred||plain
+  if(!hit)continue
+  const n=Number(String(hit[1]).replace(',','.'))
+  if(Number.isFinite(n)&&n>=0&&n<=5)return Math.round(n*10)/10
+ }
+ return 0
+}
 function parseShare(raw){
  const {url,name:fromUrl,area:areaFromUrl,coords:coordsFromUrl}=extract(raw)
- if(!url)return {url:'',name:'',area:'',note:'',cat:5,coords:''}
+ if(!url)return {url:'',name:'',area:'',note:'',cat:5,coords:'',rating:0}
  const token=raw.match(/https?:\/\/[^\s<>，。]+/i)?.[0]||''
  const clutter=/^(?:open(?:s|ing)?(?: now)?|closed|aberto|fechado|abierto|cerrado|get directions|directions|导航|路线|路線|indicar(?:ões)?|cómo llegar|shared?(?:\s+from|\s+via)?|check out|i['’]?m at|veja|mira|分享(?:自|来自)?|sent from|via google|google maps)$/i
  const rating=/[★⭐]|^\s*[\d.,]+\s*(?:\/\s*5)?(?:\s*[\(（].*)?$|\b(?:reviews?|avalia(?:ções)?|opiniones|评价|評分)\b/i
@@ -332,12 +344,13 @@ function parseShare(raw){
   if(bits.length>1&&bits[0].trim()){name=bits.shift().trim();area=bits.join(' · ').trim()}
  }
  const cat=[name,...hints,note].map(classify).find(c=>c!==5)??5
- return {url,name:name||'',area:area||'',note:note||'',cat,coords:coordsFromUrl||coordsFromMapsUrl(raw)||''}
+ const shareRating=ratingFromShareHints(hints)
+ return {url,name:name||'',area:area||'',note:note||'',cat,coords:coordsFromUrl||coordsFromMapsUrl(raw)||'',rating:shareRating}
 }
 function placeFromShare(raw){
  const p=parseShare(raw)
  if(!p.url||!p.name)return null
- return {name:p.name,url:p.url,area:p.area,note:p.note,tags:'',collection:'',cat:p.cat,stage:0,added:Date.now(),dataId:'',rating:0,intro:'',reviews:[],tripadvisor:[],yelp:[],coords:p.coords||''}
+ return {name:p.name,url:p.url,area:p.area,note:p.note,tags:'',collection:'',cat:p.cat,stage:0,added:Date.now(),dataId:'',rating:p.rating||0,intro:'',reviews:[],tripadvisor:[],yelp:[],coords:p.coords||''}
 }
 function isConsentTitle(raw=''){
  const n=String(raw||'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/\s+/g,' ').trim()
@@ -359,7 +372,7 @@ function mergeResolved(local,remote){
  const note=(local.note||'').trim()
  const cat=[name,remote?.category||'',note].map(classify).find(c=>c!==5)??(Number.isInteger(local.cat)?local.cat:5)
  const dataId=String(remote?.dataId||'').replace(/%3a/i,':')
- const rating=Number(remote?.rating)||0
+ const rating=Number(remote?.rating)||Number(local.rating)||0
  const intro=String(remote?.intro||'').trim()
  const pack=rows=>Array.isArray(rows)?rows.filter(r=>r&&String(r.text||'').trim()).map(r=>({
   author:String(r.author||''),date:String(r.date||''),rating:Number(r.rating)||0,
@@ -707,6 +720,16 @@ const words={
   "Wikipedia for background. With a key, Maps / Tripadvisor / Yelp reviews open in-app.",
   "Informações na Wikipédia. Com chave, avaliações Maps / Tripadvisor / Yelp na app.",
   "Información en Wikipedia. Con clave, reseñas Maps / Tripadvisor / Yelp en la app."
+ ],
+ "无密钥时：显示分享里的评分、可匹配的维基百科介绍，以及打开点评网站的链接。应用内不会抓取 Google / Tripadvisor / Yelp 评价正文。": [
+  "Without APIs: rating from the Maps share (when present), Wikipedia if the place has an article, and links to open review sites. We do not scrape Google / Tripadvisor / Yelp review text in-app.",
+  "Sem APIs: nota do texto partilhado (se existir), Wikipédia se houver artigo, e ligações para sites de avaliações. Não extraímos o texto das avaliações do Google / Tripadvisor / Yelp na app.",
+  "Sin APIs: nota del texto compartido (si hay), Wikipedia si hay artículo, y enlaces a sitios de reseñas. No extraemos el texto de reseñas de Google / Tripadvisor / Yelp en la app."
+ ],
+ "来自地图分享的评分": [
+  "Rating from Maps share",
+  "Nota do texto partilhado",
+  "Nota del texto compartido"
  ],
  "Tripadvisor 网页": [
   "Tripadvisor",
@@ -1759,33 +1782,41 @@ function details(x){
    box.append(sources)
   }
  }
+ // Core UX is keyless: Wikipedia + share rating + open review-site links. Paid APIs are optional extras only.
  const online=canOnlineReviews()
  const hasSnippets=!!(x.reviews?.length||x.tripadvisor?.length||x.yelp?.length)
- const lookup=node('button',online?(hasSnippets?tr('刷新应用内评价'):tr('载入应用内评价')):tr('查找百科介绍'))
+ const lookup=node('button',tr('查找百科介绍'))
  const status=node('p',''),results=node('div','')
  lookup.className='lookup'
  status.setAttribute('role','status')
- status.textContent=online?tr('仅向搜索服务发送地点名和位置。'):tr('百科查介绍；有密钥时应用内显示 Maps / Tripadvisor / Yelp 评价。')
+ status.textContent=tr('无密钥时：显示分享里的评分、可匹配的维基百科介绍，以及打开点评网站的链接。应用内不会抓取 Google / Tripadvisor / Yelp 评价正文。')
+ if(x.rating){
+  const shareNote=node('p',tr('来自地图分享的评分')+' · '+x.rating+' / 5')
+  box.append(shareNote)
+ }
  const links=node('div',''),outs=searchLinks(x,guide?.branch,locale)
  links.className='sources'
- // With SerpAPI: excerpts load in-app — do not lead with Tripadvisor/Yelp site links.
- if(!online){
-  links.append(external(tr('Tripadvisor 网页'),outs.tripadvisor),external(tr('Yelp 网页'),outs.yelp))
- }
- links.append(external(tr('搜索地点介绍'),outs.about))
+ if(extract(x.url).url)links.append(external(tr('评价来源'),extract(x.url).url))
+ links.append(external(tr('Tripadvisor 网页'),outs.tripadvisor),external(tr('Yelp 网页'),outs.yelp),external(tr('搜索地点介绍'),outs.about))
  box.append(lookup,status,results,links)
+ if(online&&hasSnippets){
+  appendReviewBlock(results,tr('Google Maps 评价'),x.reviews,locale)
+  appendReviewBlock(results,tr('Tripadvisor 评价'),x.tripadvisor,locale)
+  appendReviewBlock(results,tr('Yelp 评价'),x.yelp,locale)
+ }
  lookup.onclick=async()=>{
   lookup.disabled=true
-  status.textContent=online?tr('正在载入应用内评价…'):tr('正在查找相关网页…')
+  status.textContent=tr('正在查找相关网页…')
   results.replaceChildren()
   const controller=new AbortController()
   const timer=setTimeout(()=>controller.abort(),22000)
   try{
-   const query=[x.name,x.area,guide?.branch].filter(Boolean).join(' ')
-   let dataId=x.dataId||x.url?.match(/0x[0-9a-f]+(?::|%3a)0x[0-9a-f]+/i)?.[0].replace(/%3a/i,':')||''
    let found=false
+   // Optional publisher-configured backend only — never required for core UX.
    if(online){
     try{
+     const query=[x.name,x.area,guide?.branch].filter(Boolean).join(' ')
+     let dataId=x.dataId||x.url?.match(/0x[0-9a-f]+(?::|%3a)0x[0-9a-f]+/i)?.[0].replace(/%3a/i,':')||''
      let data=null
      if(window.PlaceReviews?.lookup){
       data=await window.PlaceReviews.lookup({dataId,name:x.name,area:x.area||'',locale})
@@ -1804,7 +1835,6 @@ function details(x){
       found=!!(appendReviewBlock(results,tr('Google Maps 评价'),maps,locale)|
        appendReviewBlock(results,tr('Tripadvisor 评价'),tripadvisor,locale)|
        appendReviewBlock(results,tr('Yelp 评价'),yelp,locale))
-      if(found&&extract(x.url).url)results.append(external(tr('评价来源'),x.url))
       for(const entry of (data.about||[]).filter(r=>/^https:\/\//.test(r.url)&&r.description)){
        if(!results.querySelector('h3.about-head')){
         const head=node('h3',tr('地点介绍'));head.className='about-head';results.append(head)
@@ -1814,10 +1844,6 @@ function details(x){
        results.append(item);found=true
       }
       if(found){
-       status.textContent=(maps.length?'Google Maps':tripadvisor.length?'Tripadvisor':yelp.length?'Yelp':'Brave Search')+
-        ' · '+new Date().toLocaleDateString(locale)+' · '+tr('已在应用内显示评价摘记。')
-       // Drop any leftover site-link fallbacks once snippets are in-app.
-       links.replaceChildren(external(tr('搜索地点介绍'),outs.about))
        const idx=items.findIndex(p=>p===x||(p.url&&x.url&&p.url===x.url&&p.name===x.name))
        if(idx>=0){
         if(maps.length){items[idx].reviews=maps.slice(0,5);x.reviews=items[idx].reviews}
@@ -1826,35 +1852,35 @@ function details(x){
         if(dataId){items[idx].dataId=dataId;x.dataId=dataId}
         try{localStorage.setItem(key,JSON.stringify(items))}catch{}
        }
-      }else{
-       status.textContent=tr('暂时没有抓到评价摘记。')+tr('可通过下方链接打开 Tripadvisor 或 Yelp。')
-       if(!links.querySelector('a[href*="tripadvisor.com"]')){
-        links.prepend(external(tr('Tripadvisor 网页'),outs.tripadvisor),external(tr('Yelp 网页'),outs.yelp))
-       }
       }
      }
     }catch{}
    }
-   if(!found){
-    const params=new URLSearchParams({action:'query',format:'json',origin:'*',generator:'search',gsrsearch:'intitle:"'+x.name.replaceAll('"','')+'"',gsrlimit:5,prop:'extracts|info',exintro:1,explaintext:1,exchars:380,inprop:'url',redirects:1})
-    const wikiLang=/^[a-z]{2,3}$/.test(lang)?lang:'en'
-    const response=await fetch('https://'+wikiLang+'.wikipedia.org/w/api.php?'+params,{signal:controller.signal,credentials:'omit'})
-    if(!response.ok)throw Error()
-    const pages=Object.values((await response.json()).query?.pages||{}).filter(p=>p.extract&&p.fullurl?.startsWith('https://')&&titleMatch(x.name,p.title)).slice(0,2)
-    if(pages.length)results.append(node('h3',tr('可能相关的百科介绍')))
+   const params=new URLSearchParams({action:'query',format:'json',origin:'*',generator:'search',gsrsearch:'intitle:"'+x.name.replaceAll('"','')+'"',gsrlimit:5,prop:'extracts|info',exintro:1,explaintext:1,exchars:380,inprop:'url',redirects:1})
+   const wikiLang=/^[a-z]{2,3}$/.test(lang)?lang:'en'
+   const response=await fetch('https://'+wikiLang+'.wikipedia.org/w/api.php?'+params,{signal:controller.signal,credentials:'omit'})
+   if(!response.ok)throw Error()
+   const pages=Object.values((await response.json()).query?.pages||{}).filter(p=>p.extract&&p.fullurl?.startsWith('https://')&&titleMatch(x.name,p.title)).slice(0,2)
+   if(pages.length){
+    results.append(node('h3',tr('可能相关的百科介绍')))
     for(const page of pages){
      const item=node('blockquote','')
      item.append(external(page.title,page.fullurl),node('p',page.extract),external(tr('Wikipedia 贡献者 · CC BY-SA 4.0'),'https://creativecommons.org/licenses/by-sa/4.0/'))
      results.append(item)
     }
-    if(!online)status.textContent=(pages.length?tr('请核对是否为同一地点。'):tr('没有找到匹配的介绍。'))+tr('可通过下方链接打开 Tripadvisor 或 Yelp。')
-    else if(!found)status.textContent=(pages.length?tr('请核对是否为同一地点。'):tr('暂时没有抓到评价摘记。'))+tr('可通过下方链接打开 Tripadvisor 或 Yelp。')
-    if(online&&!links.querySelector('a[href*="tripadvisor.com"]')){
-     links.prepend(external(tr('Tripadvisor 网页'),outs.tripadvisor),external(tr('Yelp 网页'),outs.yelp))
+    if(pages[0]?.extract){
+     const idx=items.findIndex(p=>p===x||(p.url&&x.url&&p.url===x.url&&p.name===x.name))
+     if(idx>=0&&!items[idx].intro){
+      items[idx].intro=pages[0].extract
+      x.intro=items[idx].intro
+      try{localStorage.setItem(key,JSON.stringify(items))}catch{}
+     }
     }
    }
+   status.textContent=(pages.length?tr('请核对是否为同一地点。'):tr('没有找到匹配的介绍。'))+
+    (found?tr('已在应用内显示评价摘记。'):tr('可通过下方链接打开 Tripadvisor 或 Yelp。'))
   }catch{status.textContent=tr('暂时无法载入在线资料，可重试或打开下方搜索链接。')}
-  finally{clearTimeout(timer);lookup.disabled=false;lookup.textContent=online?tr('刷新应用内评价'):tr('重新查询')}
+  finally{clearTimeout(timer);lookup.disabled=false;lookup.textContent=tr('重新查询')}
  }
  return box
 }
@@ -1889,8 +1915,8 @@ function placeCard(x){
  function flip(open){
   card.classList.toggle('flipped',open)
   front.inert=open;back.inert=!open
-  // Auto-load once when SerpAPI is available and no in-app snippets yet (Maps + TA/Yelp).
-  if(open&&canOnlineReviews()&&!(x.reviews?.length||x.tripadvisor?.length||x.yelp?.length))back.querySelector('.lookup').click()
+  // Auto-load Wikipedia once when the card has no intro yet (keyless core path).
+  if(open&&!x.intro&&!(x.reviews?.length||x.tripadvisor?.length||x.yelp?.length))back.querySelector('.lookup').click()
   const target=open?close:front
   target.focus({preventScroll:true})
   front.setAttribute('aria-hidden',String(open))
@@ -2025,7 +2051,9 @@ async function wikiIntro(name,area=''){
 async function enrichCreated(place){
  if(!place?.name)return place
  let next={...place}
- if(canOnlineReviews()&&(!next.reviews?.length||!next.intro||!next.tripadvisor?.length||!next.yelp?.length)){
+ // Keyless first: Wikipedia. Optional publisher API only if already configured.
+ if(!next.intro)next.intro=await wikiIntro(next.name,next.area)
+ if(canOnlineReviews()&&(!next.reviews?.length||!next.tripadvisor?.length||!next.yelp?.length)){
   try{
    const query=[next.name,next.area].filter(Boolean).join(' ')
    let data=null
@@ -2052,7 +2080,6 @@ async function enrichCreated(place){
    }
   }catch{}
  }
- if(!next.intro)next.intro=await wikiIntro(next.name,next.area)
  return next
 }
 async function ingestShare(text){
