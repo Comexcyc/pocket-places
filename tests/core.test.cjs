@@ -3,7 +3,7 @@ const assert=require('node:assert/strict')
 const html=require('node:fs').readFileSync(__dirname+'/../web/index.html','utf8')
 const scripts=[...html.matchAll(/<script[^>]*>([^]*?)<\/script>/g)]
 scripts.forEach(s=>new Function(s[1]))
-const {classify,extract,parseShare,placeFromShare}=new Function(scripts[0][1]+';return {classify,extract,parseShare,placeFromShare}')()
+const {classify,extract,parseShare,placeFromShare,mergeResolved}=new Function(scripts[0][1]+';return {classify,extract,parseShare,placeFromShare,mergeResolved}')()
 const short='https://maps.app.goo.gl/xyz'
 for(const [raw,name,cat] of [
  [short,'',5],['Cafe Rio · Lisboa\n'+short,'Cafe Rio',1],
@@ -31,6 +31,46 @@ test('placeFromShare creates want-to-go records and skips nameless short links',
  assert.equal(place.cat,4)
  assert.equal(place.stage,0)
  assert.equal(place.url,short)
+})
+test('mergeResolved prefers online name/area and category hints',()=>{
+ const local=parseShare(short)
+ assert.equal(mergeResolved(local,null),null)
+ const place=mergeResolved(local,{url:'https://www.google.com/maps/place/Cafe+Rio/@38,-9',name:'Cafe Rio',area:'Rua da Prata 52, Lisboa',category:'Cafe'})
+ assert.equal(place.name,'Cafe Rio')
+ assert.equal(place.area,'Rua da Prata 52, Lisboa')
+ assert.equal(place.cat,1)
+ assert.match(place.url,/maps\/place\/Cafe/)
+})
+test('expandMapsUrl follows short redirects and resolveMapsShare fills SerpAPI fields',async()=>{
+ const {expandMapsUrl,detailsFromMapsUrl,resolveMapsShare}=await import('../server.mjs')
+ const long='https://www.google.com/maps/place/Sushi+Bar/@38.72,-9.14,17z/data=!3m1!4b1!4m6!3m5!1s0x1:0x2'
+ assert.equal(detailsFromMapsUrl(long).name,'Sushi Bar')
+ assert.equal(detailsFromMapsUrl(long).dataId,'0x1:0x2')
+ const expanded=await expandMapsUrl(short,async()=>({url:long,ok:true}))
+ assert.equal(expanded,long)
+ const resolved=await resolveMapsShare({url:short,locale:'en'},'', 'serp-key',async(url,opts)=>{
+  if(String(url).includes('maps.app.goo.gl'))return {url:long,ok:true}
+  const target=String(url)
+  assert.match(target,/serpapi\.com/)
+  assert.match(target,/engine=google_maps/)
+  return Response.json({local_results:[{title:'Sushi Bar',address:'Rua Nova, Lisboa',type:'Sushi restaurant',data_id:'0x1:0x2'}]})
+ })
+ assert.equal(resolved.name,'Sushi Bar')
+ assert.equal(resolved.area,'Rua Nova, Lisboa')
+ assert.match(resolved.category,/Sushi/i)
+ assert.equal(resolved.dataId,'0x1:0x2')
+})
+test('resolveMapsShare uses Nominatim when no API keys',async()=>{
+ const {resolveMapsShare}=await import('../server.mjs')
+ const long='https://www.google.com/maps/place/Cafe+Rio/@38.72,-9.14,17z'
+ const resolved=await resolveMapsShare({url:short,locale:'en'},'','',async(url)=>{
+  if(String(url).includes('maps.app.goo.gl'))return {url:long,ok:true}
+  assert.match(String(url),/nominatim\.openstreetmap\.org/)
+  return Response.json({display_name:'Rua da Prata 52, Lisboa',name:'Cafe Rio',type:'cafe'})
+ })
+ assert.equal(resolved.name,'Cafe Rio')
+ assert.equal(resolved.area,'Rua da Prata 52, Lisboa')
+ assert.ok(['url','nominatim'].includes(resolved.source))
 })
 const {importPlaces}=new Function(scripts[0][1]+';return {importPlaces}')()
 test('CSV with description, multiline notes, escaped quotes, tags and repeated imports',()=>{
