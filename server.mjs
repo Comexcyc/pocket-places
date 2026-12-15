@@ -99,6 +99,36 @@ export async function mapsPlace(query,language,key,request=fetch,ll=''){
  }
 }
 
+export async function nominatimLookup({name='',coords='',language='en'}={},request=fetch){
+ const headers={Accept:'application/json','User-Agent':'PocketPlaces/0.1'}
+ const lang=language||'en'
+ if(coords&&/^-?\d+\.\d+,-?\d+\.\d+$/.test(coords)){
+  const [lat,lon]=coords.split(',')
+  const url=new URL('https://nominatim.openstreetmap.org/reverse')
+  url.searchParams.set('lat',lat)
+  url.searchParams.set('lon',lon)
+  url.searchParams.set('format','json')
+  url.searchParams.set('accept-language',lang)
+  const response=await request(url,{headers,signal:AbortSignal.timeout(6500)})
+  if(!response.ok)return null
+  const data=await response.json()
+  const area=data.display_name||''
+  const placeName=data.name||data.address?.tourism||data.address?.amenity||data.address?.shop||''
+  return area||placeName?{name:placeName,area,category:data.type||data.class||''}:null
+ }
+ if(!name)return null
+ const url=new URL('https://nominatim.openstreetmap.org/search')
+ url.searchParams.set('q',name)
+ url.searchParams.set('format','json')
+ url.searchParams.set('limit','1')
+ url.searchParams.set('accept-language',lang)
+ const response=await request(url,{headers,signal:AbortSignal.timeout(6500)})
+ if(!response.ok)return null
+ const [hit]=await response.json()
+ if(!hit?.display_name)return null
+ return {name:hit.name||name,area:hit.display_name,category:hit.type||hit.class||''}
+}
+
 export async function resolveMapsShare({url='',text='',locale='en'}={},braveKey='',serpKey='',request=fetch){
  const seed=String(url||text||'').trim()
  if(!seed)return {url:'',name:'',area:'',category:'',dataId:'',source:''}
@@ -147,6 +177,17 @@ export async function resolveMapsShare({url='',text='',locale='en'}={},braveKey=
     }
     if(!category)category=top.title+' '+top.description
     source=source||'brave'
+   }
+  }catch{}
+ }
+ if(!area||!name){
+  try{
+   const geo=await nominatimLookup({name,coords:fromUrl.coords,language},request)
+   if(geo){
+    name=name||geo.name
+    area=area||geo.area
+    category=category||geo.category
+    source=source||'nominatim'
    }
   }catch{}
  }

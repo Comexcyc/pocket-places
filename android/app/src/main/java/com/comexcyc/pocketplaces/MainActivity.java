@@ -43,6 +43,16 @@ public class MainActivity extends Activity {
                 return getResources().getConfiguration().getLocales().get(0).toLanguageTag();
             }
         }, "DeviceLocale");
+        view.addJavascriptInterface(new Object() {
+            @JavascriptInterface public void lookup(String id, String text, String url) {
+                String lang = getResources().getConfiguration().getLocales().get(0).toLanguageTag();
+                new Thread(() -> {
+                    String json = PlaceResolver.lookup(text, url, lang);
+                    runOnUiThread(() -> view.evaluateJavascript(
+                        "window.placeResolveDone(" + JSONObject.quote(id) + "," + json + ",null)", null));
+                }, "place-resolve").start();
+            }
+        }, "PlaceResolveBridge");
         view.getSettings().setDomStorageEnabled(true);
         view.getSettings().setAllowFileAccess(false);
         view.setWebChromeClient(new WebChromeClient() {
@@ -63,8 +73,19 @@ public class MainActivity extends Activity {
                 return true;
             }
             @Override public void onPageFinished(WebView w, String url) {
-                ready = true;
-                deliver();
+                w.evaluateJavascript(
+                    "if(document.head&&!document.querySelector('meta[name=place-resolve]')){" +
+                    "var m=document.createElement('meta');m.name='place-resolve';m.content='native';document.head.appendChild(m);}" +
+                    "window.__placeResolvePending=window.__placeResolvePending||{};" +
+                    "window.placeResolveDone=function(id,result,error){var p=window.__placeResolvePending[id];if(!p)return;" +
+                    "delete window.__placeResolvePending[id];if(error)p.reject(new Error(error));else p.resolve(result);};" +
+                    "window.PlaceResolve={lookup:function(text,url){return new Promise(function(resolve,reject){" +
+                    "var id=Math.random().toString(36).slice(2);window.__placeResolvePending[id]={resolve:resolve,reject:reject};" +
+                    "PlaceResolveBridge.lookup(id,String(text||''),String(url||''));});}};",
+                    value -> {
+                        ready = true;
+                        deliver();
+                    });
             }
         });
         if (saved == null) accept(getIntent());

@@ -1050,11 +1050,25 @@ function placeCard(x){
  return card
 }
 let enrichSeq=0
+function canResolveShare(){
+ return !!(window.PlaceResolve?.lookup||document.querySelector('meta[name=place-resolve]'))
+}
+function resolveEndpoint(){
+ const meta=document.querySelector('meta[name=place-resolve]')
+ const value=(meta?.content||'').trim()
+ if(/^https?:\/\//i.test(value))return value.replace(/\/$/,'')+'/api/resolve'
+ if(value&&value!=='native')return '/api/resolve'
+ return ''
+}
 async function lookupShare(text,url=''){
- if(!document.querySelector('meta[name=place-resolve]'))return null
+ if(window.PlaceResolve?.lookup){
+  try{return await window.PlaceResolve.lookup(text,url||'')}catch{return null}
+ }
+ const endpoint=resolveEndpoint()
+ if(!endpoint)return null
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000)
  try{
-  const response=await fetch('/api/resolve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text,url,locale}),signal:controller.signal})
+  const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text,url,locale}),signal:controller.signal})
   if(!response.ok)return null
   return await response.json()
  }catch{return null}
@@ -1071,7 +1085,7 @@ function parseLink(){
  }
  $('info').textContent=raw&&!local.url?tr('未识别地图链接，可以清空后手动填写。'):local.url&&!local.name?tr('链接里没有店名，请补一下名称。'):local.area?tr('已识别地址和分类，可再改备注。'):tr('可以手动调整分类。')
  const seq=++enrichSeq
- if(!auto||!local.url||!document.querySelector('meta[name=place-resolve]'))return
+ if(!auto||!local.url||!canResolveShare())return
  lookupShare(raw,local.url).then(remote=>{
   if(seq!==enrichSeq||!auto||!remote)return
   const place=mergeResolved(local,remote)
@@ -1117,7 +1131,7 @@ async function ingestShare(text){
  try{
   const local=parseShare(text)
   let remote=null,online=false
-  if(local.url&&document.querySelector('meta[name=place-resolve]')){
+  if(local.url&&canResolveShare()){
    toast(tr('正在查找地点…'))
    remote=await lookupShare(text,local.url)
    online=!!(remote&&(remote.name||remote.area||(remote.url&&remote.url!==local.url)))

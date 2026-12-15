@@ -60,6 +60,18 @@ test('expandMapsUrl follows short redirects and resolveMapsShare fills SerpAPI f
  assert.match(resolved.category,/Sushi/i)
  assert.equal(resolved.dataId,'0x1:0x2')
 })
+test('resolveMapsShare uses Nominatim when no API keys',async()=>{
+ const {resolveMapsShare}=await import('../server.mjs')
+ const long='https://www.google.com/maps/place/Cafe+Rio/@38.72,-9.14,17z'
+ const resolved=await resolveMapsShare({url:short,locale:'en'},'','',async(url)=>{
+  if(String(url).includes('maps.app.goo.gl'))return {url:long,ok:true}
+  assert.match(String(url),/nominatim\.openstreetmap\.org/)
+  return Response.json({display_name:'Rua da Prata 52, Lisboa',name:'Cafe Rio',type:'cafe'})
+ })
+ assert.equal(resolved.name,'Cafe Rio')
+ assert.equal(resolved.area,'Rua da Prata 52, Lisboa')
+ assert.ok(['url','nominatim'].includes(resolved.source))
+})
 const {importPlaces}=new Function(scripts[0][1]+';return {importPlaces}')()
 test('CSV with description, multiline notes, escaped quotes, tags and repeated imports',()=>{
  const csv='\uFEFFLisboa\r\n\r\nTitle,Note,URL,Tags\r\n"Rio, ""Sul""","Try\nthis",'+short+',coffee\r\nOther,,https://example.com/,\r\n'
