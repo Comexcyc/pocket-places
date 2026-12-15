@@ -466,7 +466,8 @@ export async function nominatimLookup({name='',area='',coords='',language='en'}=
    const [hit]=await response.json()
    if(hit?.display_name){
     const hitCoords=Number.isFinite(Number(hit.lat))&&Number.isFinite(Number(hit.lon))?`${hit.lat},${hit.lon}`:''
-    return {name:hit.name||name||query,area:hit.display_name,category:hit.type||hit.class||'',coords:hitCoords||coords||''}
+    const category=[hit.type,hit.class].filter(Boolean).join(' ')
+    return {name:hit.name||name||query,area:hit.display_name,category,coords:hitCoords||coords||''}
    }
   }
  }
@@ -482,7 +483,8 @@ export async function nominatimLookup({name='',area='',coords='',language='en'}=
   const data=await response.json()
   const area=data.display_name||''
   const placeName=data.name||data.address?.tourism||data.address?.amenity||data.address?.shop||''
-  return area||placeName?{name:placeName,area,category:data.type||data.class||'',coords}:null
+  const category=[data.type,data.class].filter(Boolean).join(' ')
+  return area||placeName?{name:placeName,area,category,coords}:null
  }
  return null
 }
@@ -564,7 +566,7 @@ export async function resolveMapsShare({url='',text='',locale='en'}={},braveKey=
    }
   }catch{}
  }
- if(!area||!name||!coords){
+ if(!area||!name||!coords||!category){
   try{
    const geo=await nominatimLookup({name,area,coords,language},request)
    if(geo){
@@ -597,14 +599,43 @@ export async function resolveMapsShare({url='',text='',locale='en'}={},braveKey=
  }
 }
 
-export function localApp(key,reviewsKey){
+/** In-memory rate limit for public phone-app traffic (IP → timestamps). */
+const rateBuckets=new Map()
+function rateLimit(ip='',limit=30,windowMs=60_000){
+ const key=ip||'unknown'
+ const now=Date.now()
+ const rows=(rateBuckets.get(key)||[]).filter(t=>now-t<windowMs)
+ if(rows.length>=limit){rateBuckets.set(key,rows);return false}
+ rows.push(now)
+ rateBuckets.set(key,rows)
+ return true
+}
+
+export function localApp(key,reviewsKey,{publicApi=false,appToken=''}={}){
  const html=readFileSync(new URL('./web/index.html',import.meta.url),'utf8')
  return createServer(async(req,res)=>{
+  const publicMode=!!publicApi
+  function cors(){
+   if(!publicMode)return
+   res.setHeader('Access-Control-Allow-Origin','*')
+   res.setHeader('Access-Control-Allow-Methods','GET,POST,OPTIONS')
+   res.setHeader('Access-Control-Allow-Headers','Content-Type,Authorization,X-Pocket-Token')
+  }
   function send(code,body='',type='text/plain'){
+   cors()
    res.writeHead(code,{'Content-Type':type+'; charset=utf-8','Cache-Control':'no-store'})
    res.end(body)
   }
   function allowOrigin(){
+   if(publicMode){
+    if(appToken){
+     const header=String(req.headers['x-pocket-token']||req.headers.authorization||'')
+     const token=header.replace(/^Bearer\s+/i,'').trim()
+     if(token!==appToken)return false
+    }
+    const ip=String(req.headers['x-forwarded-for']||req.socket.remoteAddress||'').split(',')[0].trim()
+    return rateLimit(ip)
+   }
    return req.headers.origin==='http://127.0.0.1:'+req.socket.localPort&&req.headers['content-type']==='application/json'
   }
   async function readJson(limit=2000){
@@ -613,11 +644,15 @@ export function localApp(key,reviewsKey){
    for await(const part of req){body+=part;if(body.length>limit){send(413);return null}}
    return JSON.parse(body)
   }
-  if(req.method==='GET'&&req.url==='/'){
+  if(req.method==='OPTIONS'&&publicMode)return send(204)
+  if(req.method==='GET'&&(req.url==='/'||req.url?.startsWith('/?'))){
    const tags=['<meta name="place-resolve" content="1">']
    if(reviewsKey)tags.push('<meta name="place-search" content="serpapi">')
    else if(key)tags.push('<meta name="place-search" content="brave">')
    return send(200,html.replace('<title>',tags.join('')+'<title>'),'text/html')
+  }
+  if(req.method==='GET'&&req.url==='/api/health'){
+   return send(200,JSON.stringify({ok:true,reviews:!!reviewsKey,public:publicMode}),'application/json')
   }
   if(req.url==='/api/resolve'&&req.method==='POST'){
    if(!allowOrigin())return send(403)
@@ -646,7 +681,8 @@ export function localApp(key,reviewsKey){
     return send(200,JSON.stringify(hit),'application/json')
    }catch{return send(400)}
   }
-  if((!key&&!reviewsKey)||req.url!=='/api/places'||req.method!=='POST')return send(404)
+  if(req.url!=='/api/places'||req.method!=='POST')return send(404)
+  if(!reviewsKey&&!key)return send(503,JSON.stringify({error:'reviews_unavailable'}),'application/json')
   if(!allowOrigin())return send(403)
   try{
    const body=await readJson()
@@ -684,5 +720,19 @@ export function localApp(key,reviewsKey){
  })
 }
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
- localApp(process.env.BRAVE_SEARCH_API_KEY,process.env.SERPAPI_KEY).listen(8413,'127.0.0.1')
+ const port=Number(process.env.PORT)||8413
+ const host=process.env.HOST||(process.env.PLACE_API_PUBLIC==='1'?'0.0.0.0':'127.0.0.1')
+ const publicApi=process.env.PLACE_API_PUBLIC==='1'
+ // Cursor App Secrets / CI / shell: SERPAPI_KEY from the environment only — never bake into client UI.
+ const serpKey=String(process.env.SERPAPI_KEY||'').trim()
+ const braveKey=String(process.env.BRAVE_SEARCH_API_KEY||'').trim()
+ if(publicApi&&!serpKey){
+  console.warn('PLACE_API_PUBLIC=1 but SERPAPI_KEY is empty — /api/places will return 503 until the key is set (serpapi.com → env / Cursor App Secrets).')
+ }
+ localApp(braveKey,serpKey,{
+  publicApi,
+  appToken:String(process.env.POCKET_APP_TOKEN||'').trim()
+ }).listen(port,host,()=>{
+  console.log(`Pocket Places API on http://${host}:${port}/ (public=${publicApi}, reviews=${!!serpKey})`)
+ })
 }

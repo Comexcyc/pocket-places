@@ -30,8 +30,11 @@ final class PlaceResolver {
             out.put("yelp", new JSONArray());
             out.put("dataId", "");
             String serpKey = BuildConfig.SERPAPI_KEY == null ? "" : BuildConfig.SERPAPI_KEY.trim();
-            if (serpKey.isEmpty() || serpKey.contains("paste-your")) return out.toString();
             String lang = (language == null || language.isBlank()) ? "en" : language.split("-")[0];
+            if (serpKey.isEmpty() || serpKey.contains("paste-your")) {
+                JSONObject proxied = proxyReviews(dataId, name, area, lang);
+                return proxied == null ? out.toString() : proxied.toString();
+            }
             String resolvedId = dataId == null ? "" : dataId.replaceAll("(?i)%3a", ":");
             if (!resolvedId.matches("(?i)0x[0-9a-f]+:0x[0-9a-f]+")
                 && name != null && !name.trim().isEmpty()) {
@@ -48,6 +51,35 @@ final class PlaceResolver {
             out.put("dataId", resolvedId);
         } catch (Exception ignored) {}
         return out.toString();
+    }
+
+    private static String placeApiBase() {
+        String base = BuildConfig.PLACE_API_BASE == null ? "" : BuildConfig.PLACE_API_BASE.trim();
+        if (base.isEmpty() || base.contains("paste-your") || base.contains("example.com")) return "";
+        return base.replaceAll("/+$", "");
+    }
+
+    static boolean hasReviewsBackend() {
+        String serpKey = BuildConfig.SERPAPI_KEY == null ? "" : BuildConfig.SERPAPI_KEY.trim();
+        return (!serpKey.isEmpty() && !serpKey.contains("paste-your")) || !placeApiBase().isEmpty();
+    }
+
+    private static JSONObject proxyReviews(String dataId, String name, String area, String language) {
+        String base = placeApiBase();
+        if (base.isEmpty()) return null;
+        try {
+            String query = ((name == null ? "" : name.trim()) + " " + (area == null ? "" : area.trim())).trim();
+            if (query.isEmpty()) query = name == null ? "" : name.trim();
+            JSONObject body = new JSONObject()
+                .put("query", query)
+                .put("locale", language)
+                .put("dataId", dataId == null ? "" : dataId)
+                .put("name", name == null ? "" : name)
+                .put("area", area == null ? "" : area);
+            return httpJsonPost(base + "/api/places", body);
+        } catch (Exception ignored) {
+            return null;
+        }
     }
 
     static String lookup(String text, String url, String language) {
@@ -131,7 +163,7 @@ final class PlaceResolver {
             }
             area = out.optString("area", "");
             coords = out.optString("coords", "");
-            if (name.isEmpty() || area.isEmpty() || coords.isEmpty()) {
+            if (name.isEmpty() || area.isEmpty() || coords.isEmpty() || out.optString("category").isEmpty()) {
                 JSONObject geo = nominatim(name, area, coords, language == null || language.isBlank() ? "en" : language);
                 if (geo != null) {
                     if (name.isEmpty() || isConsentTitle(name)) {
@@ -374,6 +406,25 @@ final class PlaceResolver {
         conn.setRequestProperty("Accept", "application/json");
         conn.setConnectTimeout(7000);
         conn.setReadTimeout(8000);
+        try {
+            if (conn.getResponseCode() != 200) return null;
+            return new JSONObject(readBody(conn));
+        } finally {
+            conn.disconnect();
+        }
+    }
+
+    private static JSONObject httpJsonPost(String endpoint, JSONObject body) throws Exception {
+        HttpURLConnection conn = (HttpURLConnection) new URL(endpoint).openConnection();
+        conn.setRequestMethod("POST");
+        conn.setDoOutput(true);
+        conn.setRequestProperty("User-Agent", "PocketPlaces/0.1");
+        conn.setRequestProperty("Accept", "application/json");
+        conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+        conn.setConnectTimeout(7000);
+        conn.setReadTimeout(18000);
+        byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
+        conn.getOutputStream().write(bytes);
         try {
             if (conn.getResponseCode() != 200) return null;
             return new JSONObject(readBody(conn));
@@ -763,10 +814,13 @@ final class PlaceResolver {
                 String lat = hit.optString("lat", "");
                 String lon = hit.optString("lon", "");
                 if (!lat.isEmpty() && !lon.isEmpty()) hitCoords = lat + "," + lon;
+                String type = hit.optString("type", "");
+                String klass = hit.optString("class", "");
+                String category = (type + " " + klass).trim();
                 return new JSONObject()
                     .put("name", hit.optString("name", name == null ? query : name))
                     .put("area", hit.optString("display_name", ""))
-                    .put("category", hit.optString("type", hit.optString("class", "")))
+                    .put("category", category)
                     .put("coords", hitCoords);
             }
         }
@@ -780,10 +834,12 @@ final class PlaceResolver {
         if (hit == null) return null;
         String area = hit.optString("display_name", "");
         if (area.isEmpty()) return null;
+        String type = hit.optString("type", "");
+        String klass = hit.optString("class", "");
         return new JSONObject()
             .put("name", hit.optString("name", ""))
             .put("area", area)
-            .put("category", hit.optString("type", hit.optString("class", "")))
+            .put("category", (type + " " + klass).trim())
             .put("coords", coords);
     }
 

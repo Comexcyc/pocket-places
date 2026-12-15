@@ -3,7 +3,7 @@ const assert=require('node:assert/strict')
 const html=require('node:fs').readFileSync(__dirname+'/../web/index.html','utf8')
 const scripts=[...html.matchAll(/<script[^>]*>([^]*?)<\/script>/g)]
 scripts.forEach(s=>new Function(s[1]))
-const {classify,extract,parseShare,placeFromShare,mergeResolved,coordsFromMapsUrl,normalizeCoords}=new Function(scripts[0][1]+';return {classify,extract,parseShare,placeFromShare,mergeResolved,coordsFromMapsUrl,normalizeCoords}')()
+const {classify,extract,parseShare,placeFromShare,mergeResolved,coordsFromMapsUrl,normalizeCoords,ratingFromShareHints}=new Function(scripts[0][1]+';return {classify,extract,parseShare,placeFromShare,mergeResolved,coordsFromMapsUrl,normalizeCoords,ratingFromShareHints}')()
 const short='https://maps.app.goo.gl/xyz'
 for(const [raw,name,cat] of [
  [short,'',5],['Cafe Rio · Lisboa\n'+short,'Cafe Rio',1],
@@ -19,9 +19,15 @@ test('parseShare fills name, area and category from Maps share text',()=>{
  assert.equal(p.area,'Rua da Prata 52, Lisboa')
  assert.equal(p.cat,1)
  assert.equal(p.note,'')
+ assert.equal(p.rating,4.8)
  assert.equal(parseShare('Cafe Rio · Lisboa\n'+short).area,'Lisboa')
  assert.equal(parseShare('Check out Sushi Bar.\n'+short).name,'Sushi Bar')
  assert.equal(parseShare('Jardim Verde\n3.9 (120) · Park\n'+short).cat,3)
+})
+test('share text rating is captured without any API key',()=>{
+ assert.equal(ratingFromShareHints(['4.5 ★★★★☆ · Korean restaurant']),4.5)
+ assert.equal(parseShare('MaMa Chicken\n4.5 ★★★★☆ (120)\n252 Broad Ave\n'+short).rating,4.5)
+ assert.equal(placeFromShare('MaMa Chicken\n4.5 ★★★★☆\n252 Broad Ave\n'+short).rating,4.5)
 })
 test('placeFromShare creates want-to-go records and skips nameless short links',()=>{
  assert.equal(placeFromShare(short),null)
@@ -40,6 +46,33 @@ test('mergeResolved prefers online name/area and category hints',()=>{
  assert.equal(place.area,'Rua da Prata 52, Lisboa')
  assert.equal(place.cat,1)
  assert.match(place.url,/maps\/place\/Cafe/)
+})
+test('MaMa Chicken classifies as restaurant from name or Nominatim type',()=>{
+ assert.equal(classify('MaMa Chicken'),0)
+ assert.equal(classify('fast_food amenity'),0)
+ assert.equal(classify('restaurant'),0)
+ const local=parseShare('MaMa Chicken\n'+short)
+ assert.equal(local.cat,0)
+ const long='https://www.google.com/maps/place/MaMa+Chicken/@40.847207,-73.998065,17z/data=!3m1!4b1!4m6!3m5!1s0x89c2f711c9881011:0x1acb5465b43634d4'
+ const place=mergeResolved(local,{
+  url:long,name:'MaMa Chicken',area:'252 Broad Ave, Palisades Park NJ',
+  category:'restaurant',dataId:'0x89c2f711c9881011:0x1acb5465b43634d4',coords:'40.847207,-73.998065'
+ })
+ assert.equal(place.cat,0)
+ assert.equal(place.dataId,'0x89c2f711c9881011:0x1acb5465b43634d4')
+ assert.equal(place.coords,'40.847207,-73.998065')
+})
+test('canOnlineReviews requires place-search meta or hosted place-api (not bare PlaceReviews)',()=>{
+ const match=html.match(/function canOnlineReviews\(\)\{[\s\S]*?\n\}/)
+ assert.ok(match)
+ assert.match(match[0],/meta\[name=place-search\]/)
+ assert.match(match[0],/placeApiBase/)
+ assert.ok(!/PlaceReviews\?\.lookup/.test(match[0]))
+})
+test('globe uses bundled continent coastline rings',()=>{
+ assert.match(html,/const continentRings=/)
+ assert.match(html,/"na":\[/)
+ assert.ok(!/const landPatches=/.test(html))
 })
 test('mergeResolved can auto-create from local share text when resolve is empty',()=>{
  const local=parseShare('Cafe Rio\nLisboa\n'+short)

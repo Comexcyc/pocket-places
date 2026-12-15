@@ -1,0 +1,14 @@
+{
+  "name": "pocket-places",
+  "private": true,
+  "type": "module",
+  "description": "Pocket Places web UI + Places API (SerpAPI proxy for phone reviews)",
+  "scripts": {
+    "start": "node server.mjs",
+    "api": "PLACE_API_PUBLIC=1 node server.mjs",
+    "test": "node --test tests/core.test.cjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

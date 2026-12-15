@@ -211,7 +211,7 @@ nav button,#tools button{white-space:normal;line-height:1.2}
 <p id="toast" role="status" aria-live="polite"></p>
 <script id="core">
 const categories=[
- ['plate','餐馆','#ffe1cd',/餐|饭|料理|拉面|火鍋|海鲜|marisqueira|churrascaria|restaurante|pizzaria|食堂|面馆|火锅|寿司|烤|小吃|restaurant|ramen|pizza|sushi|bistro|burger|kitchen|tasca|noodle|brunch/i],
+ ['plate','餐馆','#ffe1cd',/餐|饭|料理|拉面|火鍋|海鲜|鸡|鸭|烧烤|美食|食堂|面馆|火锅|寿司|烤|小吃|marisqueira|churrascaria|restaurante|pizzaria|restaurant|ramen|pizza|sushi|bistro|burger|kitchen|tasca|noodle|brunch|chicken|food(?:[_\s-]?court)?|fast[_\s-]?food|dining|diner|eatery|grill|bbq|barbecue|pho\b|dumpling|wok|steak|taco|fried|deli|cantina|trattoria|izakaya|gastropub/i],
  ['coffee','咖啡','#f6e3c9',/咖啡|茶馆|café|cafe|coffee|espresso|roaster/i],
  ['cake','甜点','#ffdfdf',/甜|烘焙|padaria|confeitaria|nata\b|面包|蛋糕|冰淇淋|gelato|bakery|pastel|cake|patisserie/i],
  ['tree','散步','#dcefd6',/散步|公园|花园|海滩|步道|park|praia|garden|jardim|beach|miradouro/i],
@@ -281,9 +281,21 @@ function extract(raw){
   return {url,name:split.name||title,area:split.area||'',coords:coordsFromMapsUrl(url)}
  }catch{return {url:'',name:'',area:'',coords:''}}
 }
+function ratingFromShareHints(hints=[]){
+ for(const line of hints){
+  const text=String(line||'')
+  const starred=text.match(/(\d+(?:[.,]\d+)?)\s*[★⭐]/)
+  const plain=text.match(/^\s*(\d+(?:[.,]\d+)?)\s*(?:\/\s*5)?(?:\s*[\(（]|\s*[·|]|$)/)
+  const hit=starred||plain
+  if(!hit)continue
+  const n=Number(String(hit[1]).replace(',','.'))
+  if(Number.isFinite(n)&&n>=0&&n<=5)return Math.round(n*10)/10
+ }
+ return 0
+}
 function parseShare(raw){
  const {url,name:fromUrl,area:areaFromUrl,coords:coordsFromUrl}=extract(raw)
- if(!url)return {url:'',name:'',area:'',note:'',cat:5,coords:''}
+ if(!url)return {url:'',name:'',area:'',note:'',cat:5,coords:'',rating:0}
  const token=raw.match(/https?:\/\/[^\s<>，。]+/i)?.[0]||''
  const clutter=/^(?:open(?:s|ing)?(?: now)?|closed|aberto|fechado|abierto|cerrado|get directions|directions|导航|路线|路線|indicar(?:ões)?|cómo llegar|shared?(?:\s+from|\s+via)?|check out|i['’]?m at|veja|mira|分享(?:自|来自)?|sent from|via google|google maps)$/i
  const rating=/[★⭐]|^\s*[\d.,]+\s*(?:\/\s*5)?(?:\s*[\(（].*)?$|\b(?:reviews?|avalia(?:ções)?|opiniones|评价|評分)\b/i
@@ -332,12 +344,13 @@ function parseShare(raw){
   if(bits.length>1&&bits[0].trim()){name=bits.shift().trim();area=bits.join(' · ').trim()}
  }
  const cat=[name,...hints,note].map(classify).find(c=>c!==5)??5
- return {url,name:name||'',area:area||'',note:note||'',cat,coords:coordsFromUrl||coordsFromMapsUrl(raw)||''}
+ const shareRating=ratingFromShareHints(hints)
+ return {url,name:name||'',area:area||'',note:note||'',cat,coords:coordsFromUrl||coordsFromMapsUrl(raw)||'',rating:shareRating}
 }
 function placeFromShare(raw){
  const p=parseShare(raw)
  if(!p.url||!p.name)return null
- return {name:p.name,url:p.url,area:p.area,note:p.note,tags:'',collection:'',cat:p.cat,stage:0,added:Date.now(),dataId:'',rating:0,intro:'',reviews:[],tripadvisor:[],yelp:[],coords:p.coords||''}
+ return {name:p.name,url:p.url,area:p.area,note:p.note,tags:'',collection:'',cat:p.cat,stage:0,added:Date.now(),dataId:'',rating:p.rating||0,intro:'',reviews:[],tripadvisor:[],yelp:[],coords:p.coords||''}
 }
 function isConsentTitle(raw=''){
  const n=String(raw||'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/\s+/g,' ').trim()
@@ -359,7 +372,7 @@ function mergeResolved(local,remote){
  const note=(local.note||'').trim()
  const cat=[name,remote?.category||'',note].map(classify).find(c=>c!==5)??(Number.isInteger(local.cat)?local.cat:5)
  const dataId=String(remote?.dataId||'').replace(/%3a/i,':')
- const rating=Number(remote?.rating)||0
+ const rating=Number(remote?.rating)||Number(local.rating)||0
  const intro=String(remote?.intro||'').trim()
  const pack=rows=>Array.isArray(rows)?rows.filter(r=>r&&String(r.text||'').trim()).map(r=>({
   author:String(r.author||''),date:String(r.date||''),rating:Number(r.rating)||0,
@@ -707,6 +720,16 @@ const words={
   "Wikipedia for background. With a key, Maps / Tripadvisor / Yelp reviews open in-app.",
   "Informações na Wikipédia. Com chave, avaliações Maps / Tripadvisor / Yelp na app.",
   "Información en Wikipedia. Con clave, reseñas Maps / Tripadvisor / Yelp en la app."
+ ],
+ "无密钥时：显示分享里的评分、可匹配的维基百科介绍，以及打开点评网站的链接。应用内不会抓取 Google / Tripadvisor / Yelp 评价正文。": [
+  "Without APIs: rating from the Maps share (when present), Wikipedia if the place has an article, and links to open review sites. We do not scrape Google / Tripadvisor / Yelp review text in-app.",
+  "Sem APIs: nota do texto partilhado (se existir), Wikipédia se houver artigo, e ligações para sites de avaliações. Não extraímos o texto das avaliações do Google / Tripadvisor / Yelp na app.",
+  "Sin APIs: nota del texto compartido (si hay), Wikipedia si hay artículo, y enlaces a sitios de reseñas. No extraemos el texto de reseñas de Google / Tripadvisor / Yelp en la app."
+ ],
+ "来自地图分享的评分": [
+  "Rating from Maps share",
+  "Nota do texto partilhado",
+  "Nota del texto compartido"
  ],
  "Tripadvisor 网页": [
   "Tripadvisor",
@@ -1113,15 +1136,12 @@ const globeState={
  ready:false,points:[],rotY:-0.55,rotX:0.32,zoom:1,spin:true,
  drag:null,pinch:null,raf:0,fitted:false,hit:[],pulse:0,breath:0,stars:null
 }
-const geoTried=new Set()
+const geoTried=new Map() // key → last attempt ms (retry after cooldown)
 let geoBusy=false
-// Coarse designed land patches (lat,lng,rx°,ry°,tilt) — illustrative, not a basemap
-const landPatches=[
- [15,-90,38,22,0.2],[5,-58,28,32,-0.15],[48,-100,22,12,0.1],
- [50,10,28,16,0.05],[10,20,28,30,0.1],[0,25,22,18,-0.2],
- [45,90,40,18,0.15],[25,105,22,16,-0.05],[-25,135,22,16,0.2],
- [-15,45,18,22,0.1],[-40,150,12,8,0.3],[65,40,28,10,0],[20,78,14,12,0]
-]
+const GEO_RETRY_MS=90_000
+// Bundled continent coastlines (flat lat,lng rings) — custom canvas, not OSM tiles
+const continentRings={"na":[72,-168,70,-140,60,-140,55,-130,50,-125,48,-125,45,-124,40,-124,32,-117,25,-112,22,-110,18,-102,15,-95,18,-90,22,-85,25,-80,30,-81,25,-80,27,-82,30,-85,35,-76,40,-74,42,-70,45,-67,47,-65,50,-60,52,-56,55,-60,60,-65,65,-70,70,-75,72,-80,75,-80,78,-70,80,-60,75,-50,70,-55,65,-40,60,-45,55,-60,50,-55,48,-58,50,-65,55,-75,60,-85,62,-95,65,-100,70,-110,72,-120,72,-140,70,-160,72,-168],"sa":[12,-72,10,-62,5,-55,0,-50,-5,-35,-10,-35,-15,-38,-22,-40,-30,-48,-35,-52,-40,-62,-45,-65,-52,-68,-55,-68,-52,-70,-45,-75,-40,-74,-30,-72,-20,-70,-10,-78,-5,-80,0,-80,5,-78,10,-75,12,-72],"eu":[71,25,70,30,68,40,65,40,60,30,55,20,52,5,48,-5,43,-10,37,-9,36,-6,37,-2,40,0,42,3,44,8,40,15,37,15,35,25,38,28,41,29,42,28,45,30,48,35,50,35,55,40,60,45,65,50,70,50,71,40,71,25],"af":[37,-10,35,-6,32,-10,28,-15,20,-18,15,-17,5,-10,0,5,-5,10,-10,12,-20,12,-30,15,-35,18,-35,25,-30,30,-25,35,-20,40,-10,42,0,42,5,48,10,50,12,45,15,40,20,38,25,35,30,32,32,25,33,15,35,10,37,5,37,-5,37,-10],"as":[75,60,70,70,65,80,60,90,55,100,50,110,45,120,42,130,40,140,45,145,50,145,55,140,60,150,65,170,70,170,72,140,70,120,65,100,60,80,55,70,50,60,45,50,40,45,35,40,30,48,25,55,20,70,15,75,10,78,8,80,15,95,20,100,15,105,10,105,5,100,1,104,5,110,10,110,15,108,20,110,22,115,25,120,30,122,35,120,40,120,42,115,40,100,35,90,30,80,28,70,25,60,22,55,25,50,30,48,35,45,40,50,45,55,50,55,55,55,60,55,65,55,70,55,75,60],"au":[-10,142,-12,135,-15,128,-20,118,-25,115,-32,115,-35,118,-38,140,-38,148,-35,150,-30,153,-25,152,-20,148,-15,145,-12,143,-10,142],"ant":[-70,-180,-70,-120,-72,-60,-70,0,-72,60,-70,120,-70,180,-80,180,-80,-180,-70,-180],"gr":[83,-30,80,-20,75,-20,70,-25,65,-40,60,-45,65,-50,70,-55,75,-60,80,-55,83,-40,83,-30]}
+const DEFAULT_PLACE_API=(document.querySelector('meta[name=place-api]')?.content||'').trim().replace(/\/$/,'')
 function node(tag,text){const el=document.createElement(tag);el.textContent=text;return el}
 const categoryDrawings={
  plate: `<path d="M12 12v11q0 3 3 4v19m3-34v10q0 4-3 5m0-16v11M51 12q-5 5-5 17h5v17" fill="none" stroke="#80523c" stroke-width="2.4" stroke-linecap="round"/><ellipse cx="32" cy="31" rx="14" ry="15" fill="#b99577"/><circle cx="32" cy="29" r="14" fill="url(#COLOR)"/><circle cx="32" cy="29" r="9" fill="#f3d9b8" stroke="#c49b78"/><path d="M22 24q3-6 10-7" fill="none" stroke="#fffae9" stroke-width="2" stroke-linecap="round"/>`,
@@ -1292,44 +1312,45 @@ function drawGlobeFrame(){
  atmo.addColorStop(1,'rgba(8,12,18,0)')
  ctx.fillStyle=atmo
  ctx.beginPath();ctx.arc(cx,cy,radius*1.38,0,Math.PI*2);ctx.fill()
- // Sphere ocean body
+ // Sphere ocean body — keep mid-tones readable so continents contrast (avoid pitch-black ball)
  const ocean=ctx.createRadialGradient(cx-radius*0.38,cy-radius*0.42,radius*0.08,cx+radius*0.1,cy+radius*0.15,radius*1.05)
- ocean.addColorStop(0,'#8ec4d0')
- ocean.addColorStop(0.22,'#3f7d90')
- ocean.addColorStop(0.55,'#1f4a5e')
- ocean.addColorStop(0.82,'#143344')
- ocean.addColorStop(1,'#0a1a24')
+ ocean.addColorStop(0,'#a8d4e2')
+ ocean.addColorStop(0.2,'#5fa0b4')
+ ocean.addColorStop(0.48,'#3a748c')
+ ocean.addColorStop(0.78,'#2a566a')
+ ocean.addColorStop(1,'#1a3848')
  ctx.beginPath();ctx.arc(cx,cy,radius,0,Math.PI*2);ctx.fillStyle=ocean;ctx.fill()
  ctx.save()
  ctx.beginPath();ctx.arc(cx,cy,radius,0,Math.PI*2);ctx.clip()
- // Deep water vignette
+ // Soft water vignette (lighter than before so land stays visible)
  const deep=ctx.createRadialGradient(cx+radius*0.2,cy+radius*0.35,radius*0.2,cx,cy,radius)
  deep.addColorStop(0,'rgba(6,18,28,0)')
- deep.addColorStop(1,'rgba(4,10,16,0.55)')
+ deep.addColorStop(1,'rgba(8,24,36,0.28)')
  ctx.fillStyle=deep
  ctx.fillRect(cx-radius,cy-radius,radius*2,radius*2)
- // Designed land patches projected on the sphere
- for(const [lat0,lng0,rx,ry,tilt] of landPatches){
+ // Continent coastlines from bundled rings (fill + outline)
+ for(const ring of Object.values(continentRings)){
   const samples=[]
-  for(let a=0;a<Math.PI*2;a+=Math.PI/10){
-   const u=Math.cos(a)*rx,v=Math.sin(a)*ry
-   const lat=lat0+u*Math.cos(tilt)-v*Math.sin(tilt)
-   const lng=lng0+u*Math.sin(tilt)+v*Math.cos(tilt)
+  for(let i=0;i<ring.length;i+=2){
+   const lat=ring[i], lng=ring[i+1]
    const rotated=rotateVec(latLngToVec(Math.max(-85,Math.min(85,lat)),((lng+540)%360)-180),globeState.rotX,globeState.rotY)
-   if(rotated.z<-0.05)continue
+   if(rotated.z<-0.12){samples.push(null);continue}
    samples.push(projectGlobe(rotated,cx,cy,radius))
   }
-  if(samples.length<4)continue
+  const visible=samples.filter(Boolean)
+  if(visible.length<4)continue
   ctx.beginPath()
-  samples.forEach((p,i)=>{if(i===0)ctx.moveTo(p.x,p.y);else ctx.lineTo(p.x,p.y)})
+  let drawing=false
+  for(const p of samples){
+   if(!p){drawing=false;continue}
+   if(!drawing){ctx.moveTo(p.x,p.y);drawing=true}else ctx.lineTo(p.x,p.y)
+  }
   ctx.closePath()
-  const mid=samples[Math.floor(samples.length/2)]
-  const land=ctx.createRadialGradient(mid.x,mid.y,0,mid.x,mid.y,radius*0.35)
-  land.addColorStop(0,'rgba(154,168,120,0.55)')
-  land.addColorStop(0.45,'rgba(86,112,88,0.42)')
-  land.addColorStop(1,'rgba(36,62,70,0)')
-  ctx.fillStyle=land
+  ctx.fillStyle='rgba(150,170,110,0.82)'
   ctx.fill()
+  ctx.strokeStyle='rgba(55,78,58,0.75)'
+  ctx.lineWidth=1.1
+  ctx.stroke()
  }
  // Soft cloud wisps
  ctx.save()
@@ -1581,18 +1602,48 @@ function persistCoords(place,coords){
  try{localStorage.setItem(key,JSON.stringify(items))}catch{}
  return true
 }
+async function coordsFromExpand(place){
+ const url=String(place?.url||'').trim()
+ if(!url||!/maps\.app\.goo\.gl|google\.[^/]+\/maps|goo\.gl\/maps/i.test(url))return ''
+ if(window.PlaceResolve?.lookup){
+  try{
+   const remote=await withTimeout(window.PlaceResolve.lookup('',url),12000)
+   if(remote?.url&&remote.url!==url){
+    place.url=remote.url
+    try{localStorage.setItem(key,JSON.stringify(items))}catch{}
+   }
+   return normalizeCoords(remote?.coords)||coordsFromMapsUrl(remote?.url||'')||''
+  }catch{return ''}
+ }
+ return ''
+}
+async function locatePlace(place){
+ let coords=placeCoords(place)
+ if(coords)return coords
+ coords=await coordsFromExpand(place)
+ if(coords){persistCoords(place,coords);return coords}
+ coords=await geocodeAddress(place.name,place.area,lang)
+ if(coords){persistCoords(place,coords);return coords}
+ return ''
+}
 async function backfillMissingCoords(rows){
- const need=rows.filter(x=>!placeCoords(x)&& (x.name||x.area)&&!geoTried.has(geoQueryKey(x)))
+ const now=Date.now()
+ const need=rows.filter(x=>{
+  if(placeCoords(x)||!(x.name||x.area||x.url))return false
+  const last=geoTried.get(geoQueryKey(x))||0
+  return now-last>=GEO_RETRY_MS
+ })
  if(!need.length||geoBusy)return false
  geoBusy=true
  let changed=false
  try{
   for(const place of need){
    const mark=geoQueryKey(place)
-   geoTried.add(mark)
+   geoTried.set(mark,Date.now())
    $('mapStatus').textContent=tr('定位中 {n} 处',{n:need.length})
-   const coords=await geocodeAddress(place.name,place.area,lang)
-   if(coords&&persistCoords(place,coords))changed=true
+   const before=placeCoords(place)
+   const coords=await locatePlace(place)
+   if(coords&&coords!==before)changed=true
    await new Promise(r=>setTimeout(r,1100))
   }
  }finally{geoBusy=false}
@@ -1675,8 +1726,21 @@ function external(label,url){
  if(!navigator.userAgent.includes('Android')&&!window.webkit?.messageHandlers?.done)a.target='_blank'
  return a
 }
+function placeApiBase(){
+ const meta=document.querySelector('meta[name=place-search],meta[name=place-api]')
+ const value=(meta?.content||DEFAULT_PLACE_API||'').trim()
+ if(/^https?:\/\//i.test(value))return value.replace(/\/$/,'')
+ return ''
+}
+function placesEndpoint(){
+ const remote=placeApiBase()
+ if(remote)return remote+'/api/places'
+ if(document.querySelector('meta[name=place-search]'))return '/api/places'
+ return ''
+}
 function canOnlineReviews(){
- return !!(window.PlaceReviews?.lookup||document.querySelector('meta[name=place-search]'))
+ // Trust place-search meta (local SerpAPI or hosted proxy URL). Native only injects PlaceReviews when a backend exists.
+ return !!(document.querySelector('meta[name=place-search]')||placeApiBase())
 }
 function appendReviewBlock(parent,title,entries,locale){
  if(!entries?.length)return false
@@ -1718,39 +1782,50 @@ function details(x){
    box.append(sources)
   }
  }
+ // Core UX is keyless: Wikipedia + share rating + open review-site links. Paid APIs are optional extras only.
  const online=canOnlineReviews()
  const hasSnippets=!!(x.reviews?.length||x.tripadvisor?.length||x.yelp?.length)
- const lookup=node('button',online?(hasSnippets?tr('刷新应用内评价'):tr('载入应用内评价')):tr('查找百科介绍'))
+ const lookup=node('button',tr('查找百科介绍'))
  const status=node('p',''),results=node('div','')
  lookup.className='lookup'
  status.setAttribute('role','status')
- status.textContent=online?tr('仅向搜索服务发送地点名和位置。'):tr('百科查介绍；有密钥时应用内显示 Maps / Tripadvisor / Yelp 评价。')
+ status.textContent=tr('无密钥时：显示分享里的评分、可匹配的维基百科介绍，以及打开点评网站的链接。应用内不会抓取 Google / Tripadvisor / Yelp 评价正文。')
+ if(x.rating){
+  const shareNote=node('p',tr('来自地图分享的评分')+' · '+x.rating+' / 5')
+  box.append(shareNote)
+ }
  const links=node('div',''),outs=searchLinks(x,guide?.branch,locale)
  links.className='sources'
- // With SerpAPI: excerpts load in-app — do not lead with Tripadvisor/Yelp site links.
- if(!online){
-  links.append(external(tr('Tripadvisor 网页'),outs.tripadvisor),external(tr('Yelp 网页'),outs.yelp))
- }
- links.append(external(tr('搜索地点介绍'),outs.about))
+ if(extract(x.url).url)links.append(external(tr('评价来源'),extract(x.url).url))
+ links.append(external(tr('Tripadvisor 网页'),outs.tripadvisor),external(tr('Yelp 网页'),outs.yelp),external(tr('搜索地点介绍'),outs.about))
  box.append(lookup,status,results,links)
+ if(online&&hasSnippets){
+  appendReviewBlock(results,tr('Google Maps 评价'),x.reviews,locale)
+  appendReviewBlock(results,tr('Tripadvisor 评价'),x.tripadvisor,locale)
+  appendReviewBlock(results,tr('Yelp 评价'),x.yelp,locale)
+ }
  lookup.onclick=async()=>{
   lookup.disabled=true
-  status.textContent=online?tr('正在载入应用内评价…'):tr('正在查找相关网页…')
+  status.textContent=tr('正在查找相关网页…')
   results.replaceChildren()
   const controller=new AbortController()
   const timer=setTimeout(()=>controller.abort(),22000)
   try{
-   const query=[x.name,x.area,guide?.branch].filter(Boolean).join(' ')
-   let dataId=x.dataId||x.url?.match(/0x[0-9a-f]+(?::|%3a)0x[0-9a-f]+/i)?.[0].replace(/%3a/i,':')||''
    let found=false
+   // Optional publisher-configured backend only — never required for core UX.
    if(online){
     try{
+     const query=[x.name,x.area,guide?.branch].filter(Boolean).join(' ')
+     let dataId=x.dataId||x.url?.match(/0x[0-9a-f]+(?::|%3a)0x[0-9a-f]+/i)?.[0].replace(/%3a/i,':')||''
      let data=null
      if(window.PlaceReviews?.lookup){
       data=await window.PlaceReviews.lookup({dataId,name:x.name,area:x.area||'',locale})
      }else{
-      const response=await fetch('/api/places',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query,locale,dataId,name:x.name,area:x.area||''}),signal:controller.signal})
-      if(response.ok)data=await response.json()
+      const endpoint=placesEndpoint()
+      if(endpoint){
+       const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query,locale,dataId,name:x.name,area:x.area||''}),signal:controller.signal})
+       if(response.ok)data=await response.json()
+      }
      }
      if(data){
       const maps=data.reviews||[]
@@ -1760,7 +1835,6 @@ function details(x){
       found=!!(appendReviewBlock(results,tr('Google Maps 评价'),maps,locale)|
        appendReviewBlock(results,tr('Tripadvisor 评价'),tripadvisor,locale)|
        appendReviewBlock(results,tr('Yelp 评价'),yelp,locale))
-      if(found&&extract(x.url).url)results.append(external(tr('评价来源'),x.url))
       for(const entry of (data.about||[]).filter(r=>/^https:\/\//.test(r.url)&&r.description)){
        if(!results.querySelector('h3.about-head')){
         const head=node('h3',tr('地点介绍'));head.className='about-head';results.append(head)
@@ -1770,10 +1844,6 @@ function details(x){
        results.append(item);found=true
       }
       if(found){
-       status.textContent=(maps.length?'Google Maps':tripadvisor.length?'Tripadvisor':yelp.length?'Yelp':'Brave Search')+
-        ' · '+new Date().toLocaleDateString(locale)+' · '+tr('已在应用内显示评价摘记。')
-       // Drop any leftover site-link fallbacks once snippets are in-app.
-       links.replaceChildren(external(tr('搜索地点介绍'),outs.about))
        const idx=items.findIndex(p=>p===x||(p.url&&x.url&&p.url===x.url&&p.name===x.name))
        if(idx>=0){
         if(maps.length){items[idx].reviews=maps.slice(0,5);x.reviews=items[idx].reviews}
@@ -1782,35 +1852,35 @@ function details(x){
         if(dataId){items[idx].dataId=dataId;x.dataId=dataId}
         try{localStorage.setItem(key,JSON.stringify(items))}catch{}
        }
-      }else{
-       status.textContent=tr('暂时没有抓到评价摘记。')+tr('可通过下方链接打开 Tripadvisor 或 Yelp。')
-       if(!links.querySelector('a[href*="tripadvisor.com"]')){
-        links.prepend(external(tr('Tripadvisor 网页'),outs.tripadvisor),external(tr('Yelp 网页'),outs.yelp))
-       }
       }
      }
     }catch{}
    }
-   if(!found){
-    const params=new URLSearchParams({action:'query',format:'json',origin:'*',generator:'search',gsrsearch:'intitle:"'+x.name.replaceAll('"','')+'"',gsrlimit:5,prop:'extracts|info',exintro:1,explaintext:1,exchars:380,inprop:'url',redirects:1})
-    const wikiLang=/^[a-z]{2,3}$/.test(lang)?lang:'en'
-    const response=await fetch('https://'+wikiLang+'.wikipedia.org/w/api.php?'+params,{signal:controller.signal,credentials:'omit'})
-    if(!response.ok)throw Error()
-    const pages=Object.values((await response.json()).query?.pages||{}).filter(p=>p.extract&&p.fullurl?.startsWith('https://')&&titleMatch(x.name,p.title)).slice(0,2)
-    if(pages.length)results.append(node('h3',tr('可能相关的百科介绍')))
+   const params=new URLSearchParams({action:'query',format:'json',origin:'*',generator:'search',gsrsearch:'intitle:"'+x.name.replaceAll('"','')+'"',gsrlimit:5,prop:'extracts|info',exintro:1,explaintext:1,exchars:380,inprop:'url',redirects:1})
+   const wikiLang=/^[a-z]{2,3}$/.test(lang)?lang:'en'
+   const response=await fetch('https://'+wikiLang+'.wikipedia.org/w/api.php?'+params,{signal:controller.signal,credentials:'omit'})
+   if(!response.ok)throw Error()
+   const pages=Object.values((await response.json()).query?.pages||{}).filter(p=>p.extract&&p.fullurl?.startsWith('https://')&&titleMatch(x.name,p.title)).slice(0,2)
+   if(pages.length){
+    results.append(node('h3',tr('可能相关的百科介绍')))
     for(const page of pages){
      const item=node('blockquote','')
      item.append(external(page.title,page.fullurl),node('p',page.extract),external(tr('Wikipedia 贡献者 · CC BY-SA 4.0'),'https://creativecommons.org/licenses/by-sa/4.0/'))
      results.append(item)
     }
-    if(!online)status.textContent=(pages.length?tr('请核对是否为同一地点。'):tr('没有找到匹配的介绍。'))+tr('可通过下方链接打开 Tripadvisor 或 Yelp。')
-    else if(!found)status.textContent=(pages.length?tr('请核对是否为同一地点。'):tr('暂时没有抓到评价摘记。'))+tr('可通过下方链接打开 Tripadvisor 或 Yelp。')
-    if(online&&!links.querySelector('a[href*="tripadvisor.com"]')){
-     links.prepend(external(tr('Tripadvisor 网页'),outs.tripadvisor),external(tr('Yelp 网页'),outs.yelp))
+    if(pages[0]?.extract){
+     const idx=items.findIndex(p=>p===x||(p.url&&x.url&&p.url===x.url&&p.name===x.name))
+     if(idx>=0&&!items[idx].intro){
+      items[idx].intro=pages[0].extract
+      x.intro=items[idx].intro
+      try{localStorage.setItem(key,JSON.stringify(items))}catch{}
+     }
     }
    }
+   status.textContent=(pages.length?tr('请核对是否为同一地点。'):tr('没有找到匹配的介绍。'))+
+    (found?tr('已在应用内显示评价摘记。'):tr('可通过下方链接打开 Tripadvisor 或 Yelp。'))
   }catch{status.textContent=tr('暂时无法载入在线资料，可重试或打开下方搜索链接。')}
-  finally{clearTimeout(timer);lookup.disabled=false;lookup.textContent=online?tr('刷新应用内评价'):tr('重新查询')}
+  finally{clearTimeout(timer);lookup.disabled=false;lookup.textContent=tr('重新查询')}
  }
  return box
 }
@@ -1845,8 +1915,8 @@ function placeCard(x){
  function flip(open){
   card.classList.toggle('flipped',open)
   front.inert=open;back.inert=!open
-  // Auto-load once when SerpAPI is available and no in-app snippets yet (Maps + TA/Yelp).
-  if(open&&canOnlineReviews()&&!(x.reviews?.length||x.tripadvisor?.length||x.yelp?.length))back.querySelector('.lookup').click()
+  // Auto-load Wikipedia once when the card has no intro yet (keyless core path).
+  if(open&&!x.intro&&!(x.reviews?.length||x.tripadvisor?.length||x.yelp?.length))back.querySelector('.lookup').click()
   const target=open?close:front
   target.focus({preventScroll:true})
   front.setAttribute('aria-hidden',String(open))
@@ -1981,15 +2051,20 @@ async function wikiIntro(name,area=''){
 async function enrichCreated(place){
  if(!place?.name)return place
  let next={...place}
- if(canOnlineReviews()&&(!next.reviews?.length||!next.intro||!next.tripadvisor?.length||!next.yelp?.length)){
+ // Keyless first: Wikipedia. Optional publisher API only if already configured.
+ if(!next.intro)next.intro=await wikiIntro(next.name,next.area)
+ if(canOnlineReviews()&&(!next.reviews?.length||!next.tripadvisor?.length||!next.yelp?.length)){
   try{
    const query=[next.name,next.area].filter(Boolean).join(' ')
    let data=null
    if(window.PlaceReviews?.lookup){
     data=await withTimeout(window.PlaceReviews.lookup({dataId:next.dataId||'',name:next.name,area:next.area||'',locale}),20000)
    }else{
-    const response=await fetch('/api/places',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query,locale,dataId:next.dataId||'',name:next.name,area:next.area||''}),signal:AbortSignal.timeout(20000)})
-    if(response.ok)data=await response.json()
+    const endpoint=placesEndpoint()
+    if(endpoint){
+     const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query,locale,dataId:next.dataId||'',name:next.name,area:next.area||''}),signal:AbortSignal.timeout(20000)})
+     if(response.ok)data=await response.json()
+    }
    }
    if(data){
     if(!next.reviews?.length&&data.reviews?.length)next.reviews=data.reviews.slice(0,5)
@@ -2005,7 +2080,6 @@ async function enrichCreated(place){
    }
   }catch{}
  }
- if(!next.intro)next.intro=await wikiIntro(next.name,next.area)
  return next
 }
 async function ingestShare(text){

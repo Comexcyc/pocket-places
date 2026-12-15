@@ -144,12 +144,17 @@ public class MainActivity extends Activity {
                 final boolean hasSerp = BuildConfig.SERPAPI_KEY != null
                     && !BuildConfig.SERPAPI_KEY.trim().isEmpty()
                     && !BuildConfig.SERPAPI_KEY.contains("paste-your");
+                final boolean hasReviews = PlaceResolver.hasReviewsBackend();
+                final String searchMeta = hasSerp ? "serpapi"
+                    : (BuildConfig.PLACE_API_BASE == null ? "" : BuildConfig.PLACE_API_BASE.trim()
+                        .replaceAll("/+$", ""));
+                final String searchMetaJs = JSONObject.quote(searchMeta);
                 w.evaluateJavascript(
                     "if(document.head&&!document.querySelector('meta[name=place-resolve]')){" +
                     "var m=document.createElement('meta');m.name='place-resolve';m.content='native';document.head.appendChild(m);}" +
-                    (hasSerp
+                    (hasReviews && !searchMeta.isEmpty()
                         ? "if(document.head&&!document.querySelector('meta[name=place-search]')){" +
-                          "var s=document.createElement('meta');s.name='place-search';s.content='serpapi';document.head.appendChild(s);}"
+                          "var s=document.createElement('meta');s.name='place-search';s.content=" + searchMetaJs + ";document.head.appendChild(s);}"
                         : "") +
                     "window.__placeResolvePending=window.__placeResolvePending||{};" +
                     "window.placeResolveDone=function(id,result,error){var p=window.__placeResolvePending[id];if(!p)return;" +
@@ -163,14 +168,16 @@ public class MainActivity extends Activity {
                     "try{PlaceResolveBridge.lookup(id,String(text||''),String(url||''));}" +
                     "catch(err){delete window.__placeResolvePending[id];clearTimeout(timer);reject(err);}" +
                     "});}};" +
-                    "window.PlaceReviews={lookup:function(opts){opts=opts||{};return new Promise(function(resolve,reject){" +
-                    "var id=Math.random().toString(36).slice(2);" +
-                    "var timer=setTimeout(function(){var p=window.__placeResolvePending[id];if(!p)return;" +
-                    "delete window.__placeResolvePending[id];p.reject(new Error('timeout'));},16000);" +
-                    "window.__placeResolvePending[id]={resolve:resolve,reject:reject,timer:timer};" +
-                    "try{PlaceResolveBridge.reviews(id,String(opts.dataId||''),String(opts.name||''),String(opts.area||''),String(opts.locale||''));}" +
-                    "catch(err){delete window.__placeResolvePending[id];clearTimeout(timer);reject(err);}" +
-                    "});}};" +
+                    (hasReviews
+                        ? "window.PlaceReviews={lookup:function(opts){opts=opts||{};return new Promise(function(resolve,reject){" +
+                          "var id=Math.random().toString(36).slice(2);" +
+                          "var timer=setTimeout(function(){var p=window.__placeResolvePending[id];if(!p)return;" +
+                          "delete window.__placeResolvePending[id];p.reject(new Error('timeout'));},16000);" +
+                          "window.__placeResolvePending[id]={resolve:resolve,reject:reject,timer:timer};" +
+                          "try{PlaceResolveBridge.reviews(id,String(opts.dataId||''),String(opts.name||''),String(opts.area||''),String(opts.locale||''));}" +
+                          "catch(err){delete window.__placeResolvePending[id];clearTimeout(timer);reject(err);}" +
+                          "});}};"
+                        : "") +
                     "window.PlaceGeocode={lookup:function(opts){opts=opts||{};return new Promise(function(resolve,reject){" +
                     "var id=Math.random().toString(36).slice(2);" +
                     "var timer=setTimeout(function(){var p=window.__placeResolvePending[id];if(!p)return;" +

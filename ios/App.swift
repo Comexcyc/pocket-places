@@ -63,6 +63,7 @@ final class PocketScene: UIResponder, UIWindowSceneDelegate, WKNavigationDelegat
             }
           });
         }};
+        """ + (AppSecrets.hasReviewsBackend ? """
         window.PlaceReviews={lookup:function(opts){
           opts=opts||{};
           return new Promise(function(resolve,reject){
@@ -82,6 +83,7 @@ final class PocketScene: UIResponder, UIWindowSceneDelegate, WKNavigationDelegat
             }
           });
         }};
+        """ : "") + """
         window.PlaceGeocode={lookup:function(opts){
           opts=opts||{};
           return new Promise(function(resolve,reject){
@@ -128,14 +130,22 @@ final class PocketScene: UIResponder, UIWindowSceneDelegate, WKNavigationDelegat
         // Page JS was rebuilt; allow pending .share files to be delivered again.
         deliveredShares.removeAll()
         drain()
-        let hasSerp = !AppSecrets.serpAPIKey.isEmpty
+        let hasReviews = AppSecrets.hasReviewsBackend
+        let searchMeta: String
+        if !AppSecrets.serpAPIKey.isEmpty {
+            searchMeta = "serpapi"
+        } else if !AppSecrets.placeAPIBase.isEmpty {
+            searchMeta = AppSecrets.placeAPIBase
+        } else {
+            searchMeta = ""
+        }
         webView.evaluateJavaScript("""
         if(document.head&&!document.querySelector('meta[name=place-resolve]')){
           var m=document.createElement('meta');m.name='place-resolve';m.content='native';document.head.appendChild(m);
         }
-        \(hasSerp ? """
+        \(hasReviews && !searchMeta.isEmpty ? """
         if(document.head&&!document.querySelector('meta[name=place-search]')){
-          var s=document.createElement('meta');s.name='place-search';s.content='serpapi';document.head.appendChild(s);
+          var s=document.createElement('meta');s.name='place-search';s.content=\(Self.jsString(searchMeta));document.head.appendChild(s);
         }
         """ : "")
         """)
@@ -297,7 +307,7 @@ enum MapsResolve {
             }
         }
         if isConsentTitle(name) { name = "" }
-        if name.isEmpty || area.isEmpty || coords.isEmpty {
+        if name.isEmpty || area.isEmpty || coords.isEmpty || category.isEmpty {
             if let geo = await nominatim(name: name, area: area, coords: coords, language: language) {
                 if name.isEmpty || isConsentTitle(name) {
                     if !isConsentTitle(geo.name) { name = geo.name }
@@ -436,8 +446,9 @@ enum MapsResolve {
     nonisolated static func onlineReviews(dataId: String, name: String, area: String, language: String) async -> [String: Any] {
         let key = AppSecrets.serpAPIKey
         let lang = language.split(separator: "-").first.map(String.init) ?? "en"
-        guard !key.isEmpty else {
-            return ["reviews": [] as [Any], "tripadvisor": [] as [Any], "yelp": [] as [Any], "dataId": ""]
+        let empty: [String: Any] = ["reviews": [] as [Any], "tripadvisor": [] as [Any], "yelp": [] as [Any], "dataId": ""]
+        if key.isEmpty {
+            return await proxyReviews(dataId: dataId, name: name, area: area, language: lang) ?? empty
         }
         var resolvedId = dataId.replacingOccurrences(of: "%3A", with: ":", options: .caseInsensitive)
         if resolvedId.range(of: #"^0x[0-9a-f]+:0x[0-9a-f]+$"#, options: [.regularExpression, .caseInsensitive]) == nil,
@@ -462,6 +473,38 @@ enum MapsResolve {
             "yelp": await yelp,
             "dataId": resolvedId
         ]
+    }
+
+    nonisolated private static func proxyReviews(dataId: String, name: String, area: String, language: String) async -> [String: Any]? {
+        let base = AppSecrets.placeAPIBase
+        guard !base.isEmpty else { return nil }
+        guard let url = URL(string: base + "/api/places") else { return nil }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.timeoutInterval = 18
+        let query = [name, area].filter { !$0.isEmpty }.joined(separator: " ")
+        let body: [String: Any] = [
+            "query": query.isEmpty ? name : query,
+            "locale": language,
+            "dataId": dataId,
+            "name": name,
+            "area": area
+        ]
+        request.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        do {
+            let (data, response) = try await session.data(for: request)
+            guard (response as? HTTPURLResponse)?.statusCode == 200,
+                  let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+            return [
+                "reviews": json["reviews"] as? [Any] ?? [],
+                "tripadvisor": json["tripadvisor"] as? [Any] ?? [],
+                "yelp": json["yelp"] as? [Any] ?? [],
+                "dataId": json["dataId"] as? String ?? dataId
+            ]
+        } catch {
+            return nil
+        }
     }
 
     nonisolated private static func titlesClose(_ a: String, _ b: String) -> Bool {
@@ -925,7 +968,8 @@ enum MapsResolve {
                     }
                     return Geo(name: first["name"] as? String ?? name,
                                area: first["display_name"] as? String ?? "",
-                               category: (first["type"] as? String) ?? (first["class"] as? String) ?? "",
+                               category: [first["type"] as? String, first["class"] as? String]
+                                .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " "),
                                coords: hitCoords)
                 }
             }
@@ -942,7 +986,8 @@ enum MapsResolve {
         guard let dict = await nominatimJSON(components.url) as? [String: Any] else { return nil }
         return Geo(name: dict["name"] as? String ?? "",
                    area: dict["display_name"] as? String ?? "",
-                   category: (dict["type"] as? String) ?? (dict["class"] as? String) ?? "",
+                   category: [dict["type"] as? String, dict["class"] as? String]
+                    .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " "),
                    coords: coords)
     }
 
