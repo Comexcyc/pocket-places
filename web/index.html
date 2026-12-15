@@ -186,26 +186,49 @@ const categories=[
  ['museum','逛逛','#e6e2fc',/逛逛|书店|博物|livraria|mercado|美术|商场|集市|museum|museu|market|gallery|loja/i],
  ['pin','其他','#dceef6',/./]]
 function classify(name){const i=categories.findIndex(c=>c[3].test(name));return i<0?5:i}
+function decodeMapsLabel(raw=''){
+ let text=String(raw||'').replace(/\+/g,' ')
+ try{text=decodeURIComponent(text)}catch{}
+ return text.replace(/\s+/g,' ').trim()
+}
+function splitMapsPlaceLabel(raw=''){
+ const text=decodeMapsLabel(raw).split('@')[0].trim()
+ if(!text)return {name:'',area:''}
+ if(!text.includes(','))return {name:text,area:''}
+ const parts=text.split(/\s*,\s*/).map(s=>s.trim()).filter(Boolean)
+ if(parts.length<2)return {name:text,area:''}
+ const addressy=/^(?:R\.|Rua|Av\.?|Avenida|Street|St\.|Rd\.|Road|Calle|Travessa|Largo|Praça|Plaza|Alameda|Str\.|C\.|Camino|Via|\d)/i
+ const postal=/\b\d{4}-\d{3}\b|\b\d{5}(?:-\d{4})?\b/
+ let cut=parts.findIndex((part,i)=>i>0&&(addressy.test(part)||postal.test(part)))
+ if(cut<0){
+  const geo=/^(?:Lisboa|Porto|Portugal|Spain|France|Germany|Italy|Brazil|China|Japan|USA|UK|United Kingdom|London|Paris|Berlin|Madrid|Barcelona|New York|Tokyo|Beijing|Shanghai|Hong Kong|Macau|Singapore)/i
+  cut=parts.findIndex((part,i)=>i>0&&geo.test(part))
+  if(cut<0)return {name:text,area:''}
+ }
+ if(cut<=0)cut=1
+ return {name:parts.slice(0,cut).join(', ').trim()||text,area:parts.slice(cut).join(', ').trim()}
+}
 function extract(raw){
  const token=raw.match(/https?:\/\/[^\s<>，。]+/i)?.[0]
- if(!token)return {url:'',name:''}
+ if(!token)return {url:'',name:'',area:''}
  const url=token.replace(/[.,;!）】]+$/,'')
  try{
   const u=new URL(url), h=u.hostname
   const valid=h==='maps.app.goo.gl'||(h==='goo.gl'&&u.pathname.startsWith('/maps/'))||
     (/^(?:(?:www|maps)\.)?google\.(?:com|[a-z]{2}|co\.[a-z]{2}|com\.[a-z]{2})$/.test(h)&&(h.startsWith('maps.')||/^\/maps(\/|$)/.test(u.pathname)))
-  if(!valid||u.username||u.password)return {url:'',name:''}
+  if(!valid||u.username||u.password)return {url:'',name:'',area:''}
   const path=u.pathname.match(/\/maps\/(?:place|search)\/([^/]+)/)?.[1]
-  let name=path?decodeURIComponent(path.replace(/\+/g,' ')):u.searchParams.get('query')||u.searchParams.get('q')||''
-  if(/^(@|[-+]?\d+\.\d+,|place_id:)/.test(name))name=''
+  let label=path?decodeMapsLabel(path):decodeMapsLabel(u.searchParams.get('query')||u.searchParams.get('q')||'')
+  if(/^(@|[-+]?\d+\.\d+,|place_id:)/.test(label))label=''
+  const split=splitMapsPlaceLabel(label)
   let title=raw.replace(token,'').trim().split(/[\n·]/)[0].replace(/(?:on )?google maps.*$/i,'').trim()
   title=title.replace(/\s*[-–—|·•]\s*Google Maps\s*$/i,'').trim()
   if(/^(?:shared?(?:\s+from|\s+via)?|via google|google maps|check out|sent from)$/i.test(title))title=''
-  return {url,name:name||title}
- }catch{return {url:'',name:''}}
+  return {url,name:split.name||title,area:split.area||''}
+ }catch{return {url:'',name:'',area:''}}
 }
 function parseShare(raw){
- const {url,name:fromUrl}=extract(raw)
+ const {url,name:fromUrl,area:areaFromUrl}=extract(raw)
  if(!url)return {url:'',name:'',area:'',note:'',cat:5}
  const token=raw.match(/https?:\/\/[^\s<>，。]+/i)?.[0]||''
  const clutter=/^(?:open(?:s|ing)?(?: now)?|closed|aberto|fechado|abierto|cerrado|get directions|directions|导航|路线|路線|indicar(?:ões)?|cómo llegar|shared?(?:\s+from|\s+via)?|check out|i['’]?m at|veja|mira|分享(?:自|来自)?|sent from|via google|google maps)$/i
@@ -222,11 +245,16 @@ function parseShare(raw){
   if(clutter.test(line)||rating.test(line)){hints.push(line);continue}
   useful.push(line)
  }
- let name=fromUrl.replace(lead,'').replace(/[.。]\s*$/,'').trim(),area='',note=''
+ let name=decodeMapsLabel(fromUrl).replace(lead,'').replace(/[.。]\s*$/,'').trim(),area=areaFromUrl||'',note=''
  if(/^(?:shared?(?:\s+from|\s+via)?|via google|google maps|check out)$/i.test(name))name=''
+ if(name&&!area){
+  const split=splitMapsPlaceLabel(name)
+  name=split.name
+  area=split.area||area
+ }
  if(!name&&useful.length){
   const bits=useful.shift().split(/\s*[·|—–]\s*/).map(s=>s.trim()).filter(Boolean)
-  name=bits.shift()||''
+  name=decodeMapsLabel(bits.shift()||'')
   if(bits.length)area=bits.join(' · ')
  }
  const parts=useful.filter(line=>{
@@ -264,11 +292,16 @@ function isConsentTitle(raw=''){
 }
 function mergeResolved(local,remote){
  const url=(remote?.url||local.url||'').trim()
- let name=(remote?.name||local.name||'').trim()
+ let name=decodeMapsLabel(remote?.name||local.name||'')
  name=name.replace(/\s*[-–—|·•]\s*Google Maps\s*$/i,'').trim()
  if(isConsentTitle(name))name=''
+ let area=decodeMapsLabel(remote?.area||local.area||'')
+ if(name&&!area){
+  const split=splitMapsPlaceLabel(name)
+  name=split.name
+  area=split.area||area
+ }
  if(!url||!name||/^(?:shared?(?:\s+from|\s+via)?|via google|google maps|check out)$/i.test(name))return null
- const area=(remote?.area||local.area||'').trim()
  const note=(local.note||'').trim()
  const cat=[name,remote?.category||'',note].map(classify).find(c=>c!==5)??(Number.isInteger(local.cat)?local.cat:5)
  const dataId=String(remote?.dataId||'').replace(/%3a/i,':')

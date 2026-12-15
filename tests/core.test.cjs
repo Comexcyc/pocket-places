@@ -119,6 +119,37 @@ test('expandMapsUrl recovers name from HTML when final URL is nameless',async()=
  assert.equal(expanded.dataId,'0xabc:0xdef')
  assert.equal(expanded.coords,'38.72,-9.14')
 })
+test('Maps place slugs decode + and split name from address',async()=>{
+ const {detailsFromMapsUrl,splitMapsPlaceLabel,decodeMapsLabel,looksLikeMapsSlug,resolveMapsShare}=await import('../server.mjs')
+ const slug='Sky+City+Si+Chuan+Restaurant,+R.+Guilhermina+Suggia+14+A,+1700-226+Lisboa,+Portugal'
+ assert.equal(decodeMapsLabel(slug),'Sky City Si Chuan Restaurant, R. Guilhermina Suggia 14 A, 1700-226 Lisboa, Portugal')
+ assert.equal(looksLikeMapsSlug(slug),true)
+ const split=splitMapsPlaceLabel(slug)
+ assert.equal(split.name,'Sky City Si Chuan Restaurant')
+ assert.match(split.area,/Guilhermina/)
+ assert.match(split.area,/Lisboa/)
+ const long='https://www.google.com/maps/place/'+slug+'/@38.75,-9.14,17z'
+ const details=detailsFromMapsUrl(long)
+ assert.equal(details.name,'Sky City Si Chuan Restaurant')
+ assert.match(details.area,/1700-226 Lisboa/)
+ assert.equal(details.name.includes('+'),false)
+ const resolved=await resolveMapsShare({url:long,locale:'pt'},'','serp-key',async(url)=>{
+  assert.match(String(url),/serpapi\.com/)
+  return Response.json({place_results:{title:'Sky City Si Chuan Restaurant',address:'R. Guilhermina Suggia 14 A, 1700-226 Lisboa, Portugal',type:'Sichuan restaurant',data_id:'0xabc:0xdef',rating:4.2}})
+ })
+ assert.equal(resolved.name,'Sky City Si Chuan Restaurant')
+ assert.match(resolved.area,/Guilhermina/)
+ assert.equal(resolved.name.includes('+'),false)
+})
+test('extract and mergeResolved split plus-encoded Maps slugs',()=>{
+ const slug='https://www.google.com/maps/place/Sky+City+Si+Chuan+Restaurant,+R.+Guilhermina+Suggia+14+A,+1700-226+Lisboa,+Portugal/@38.75,-9.14,17z'
+ const local=parseShare(slug)
+ assert.equal(local.name,'Sky City Si Chuan Restaurant')
+ assert.match(local.area,/Lisboa/)
+ const place=mergeResolved(parseShare(short),{url:slug,name:slug.split('/place/')[1].split('/')[0],area:''})
+ assert.equal(place.name,'Sky City Si Chuan Restaurant')
+ assert.match(place.area,/Guilhermina/)
+})
 test('consent titles are rejected and continue= targets are unwrapped',async()=>{
  const {isConsentTitle,unwrapConsentUrl,scrubMapsTitle,hintsFromMapsHtml,expandMapsUrl,resolveMapsShare}=await import('../server.mjs')
  assert.equal(isConsentTitle('Antes de continuar'),true)

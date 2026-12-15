@@ -45,18 +45,57 @@ function isShortMaps(url){
  return h==='maps.app.goo.gl'||(h==='goo.gl'&&url.pathname.startsWith('/maps/'))
 }
 
+/** Maps place slugs use + for spaces and often embed "Name, Street, City". */
+export function decodeMapsLabel(raw=''){
+ let text=String(raw||'').replace(/\+/g,' ')
+ try{text=decodeURIComponent(text)}catch{}
+ return text.replace(/\s+/g,' ').trim()
+}
+
+export function looksLikeMapsSlug(raw=''){
+ const text=String(raw||'')
+ if(!text)return false
+ if(/\+/.test(text))return true
+ if(text.length>48&&text.includes(','))return true
+ return /,\s*(?:R\.|Rua|Av\.?|Avenida|Street|St\.|Rd\.|Road|Calle|Travessa|Largo|Praça|Plaza|\d{4}-\d{3}|\d{5})/i.test(text)
+}
+
+export function splitMapsPlaceLabel(raw=''){
+ const text=decodeMapsLabel(raw)
+ if(!text)return {name:'',area:''}
+ const clipped=text.split('@')[0].trim()
+ if(!clipped)return {name:'',area:''}
+ if(!clipped.includes(','))return {name:clipped,area:''}
+ const parts=clipped.split(/\s*,\s*/).map(part=>part.trim()).filter(Boolean)
+ if(parts.length<2)return {name:clipped,area:''}
+ const addressy=/^(?:R\.|Rua|Av\.?|Avenida|Street|St\.|Rd\.|Road|Calle|Travessa|Largo|Praça|Plaza|Alameda|Str\.|C\.|Camino|Via|\d)/i
+ const postal=/\b\d{4}-\d{3}\b|\b\d{5}(?:-\d{4})?\b/
+ let cut=parts.findIndex((part,index)=>index>0&&(addressy.test(part)||postal.test(part)))
+ if(cut<0){
+  // "Name, Neighborhood, City" — keep first token as name when later parts look geographic.
+  const geo=/^(?:Lisboa|Porto|Portugal|Spain|France|Germany|Italy|Brazil|China|Japan|USA|UK|United Kingdom|London|Paris|Berlin|Madrid|Barcelona|New York|Tokyo|Beijing|Shanghai|Hong Kong|Macau|Singapore)/i
+  cut=parts.findIndex((part,index)=>index>0&&geo.test(part))
+  if(cut>1)cut=cut // name may include a comma'd subtitle before city
+  if(cut===1&&parts.length>=3){/* Name, Area, City */}
+  else if(cut<0)return {name:clipped,area:''}
+ }
+ if(cut<=0)cut=1
+ return {name:parts.slice(0,cut).join(', ').trim()||clipped,area:parts.slice(cut).join(', ').trim()}
+}
+
 export function detailsFromMapsUrl(raw){
  try{
   const u=new URL(raw)
-  if(!mapsHostOk(u.hostname,u.pathname)||u.username||u.password)return {url:'',name:'',dataId:'',coords:''}
+  if(!mapsHostOk(u.hostname,u.pathname)||u.username||u.password)return {url:'',name:'',area:'',dataId:'',coords:''}
   const path=u.pathname.match(/\/maps\/(?:place|search)\/([^/]+)/)?.[1]
-  let name=path?decodeURIComponent(path.replace(/\+/g,' ')):u.searchParams.get('query')||u.searchParams.get('q')||''
-  if(/^(@|[-+]?\d+\.\d+,|place_id:)/.test(name))name=''
-  name=name.split('@')[0].replace(/\+/g,' ').trim()
+  let label=path?decodeMapsLabel(path):decodeMapsLabel(u.searchParams.get('query')||u.searchParams.get('q')||'')
+  if(/^(@|[-+]?\d+\.\d+,|place_id:)/.test(label))label=''
+  label=label.split('@')[0].trim()
+  const split=splitMapsPlaceLabel(label)
   const dataId=(raw.match(/0x[0-9a-f]+(?::|%3a)0x[0-9a-f]+/i)||[])[0]?.replace(/%3a/i,':')||''
   const coords=(u.pathname.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/)||u.searchParams.get('ll')?.match(/(-?\d+\.\d+),(-?\d+\.\d+)/)||[])
-  return {url:u.href,name,dataId,coords:coords[1]?`${coords[1]},${coords[2]}`:''}
- }catch{return {url:'',name:'',dataId:'',coords:''}}
+  return {url:u.href,name:split.name,area:split.area,dataId,coords:coords[1]?`${coords[1]},${coords[2]}`:''}
+ }catch{return {url:'',name:'',area:'',dataId:'',coords:''}}
 }
 
 const CONSENT_COOKIE='CONSENT=YES+; SOCS=CAESHAgBEhIaAB'
@@ -87,12 +126,10 @@ export function isConsentTitle(raw=''){
 }
 
 export function scrubMapsTitle(raw=''){
- const cleaned=String(raw||'')
+ const cleaned=decodeMapsLabel(String(raw||'')
   .replace(/&amp;/g,'&').replace(/&#39;/g,"'").replace(/&quot;/g,'"')
   .replace(/\s*[-–—|·•]\s*Google Maps\s*$/i,'')
-  .replace(/\s*·\s*Google\s*$/i,'')
-  .replace(/\s+/g,' ')
-  .trim()
+  .replace(/\s*·\s*Google\s*$/i,''))
  return isConsentTitle(cleaned)?'':cleaned
 }
 
@@ -140,21 +177,21 @@ export function hintsFromMapsHtml(html=''){
 
 export async function expandMapsUrl(url,request=fetch){
  let current=String(url||'').trim()
- if(!current)return {url:'',html:'',name:'',dataId:'',coords:''}
+ if(!current)return {url:'',html:'',name:'',area:'',dataId:'',coords:''}
  let parsed
- try{parsed=new URL(current)}catch{return {url:'',html:'',name:'',dataId:'',coords:''}}
+ try{parsed=new URL(current)}catch{return {url:'',html:'',name:'',area:'',dataId:'',coords:''}}
  if(isConsentHost(parsed.hostname)){
   const cont=unwrapConsentUrl(current)
   if(cont)current=cont
-  else return {url:'',html:'',name:'',dataId:'',coords:''}
-  try{parsed=new URL(current)}catch{return {url:'',html:'',name:'',dataId:'',coords:''}}
+  else return {url:'',html:'',name:'',area:'',dataId:'',coords:''}
+  try{parsed=new URL(current)}catch{return {url:'',html:'',name:'',area:'',dataId:'',coords:''}}
  }
  if(!mapsHostOk(parsed.hostname,parsed.pathname)&&!isShortMaps(parsed)){
-  return {url:'',html:'',name:'',dataId:'',coords:''}
+  return {url:'',html:'',name:'',area:'',dataId:'',coords:''}
  }
  if(!isShortMaps(parsed)&&mapsHostOk(parsed.hostname,parsed.pathname)){
   const details=detailsFromMapsUrl(current)
-  return {url:current,html:'',name:details.name,dataId:details.dataId,coords:details.coords}
+  return {url:current,html:'',name:details.name,area:details.area||'',dataId:details.dataId,coords:details.coords}
  }
  let html=''
  let final=current
@@ -237,8 +274,9 @@ export async function expandMapsUrl(url,request=fetch){
  }catch{final=String(url||'').trim()}
  const details=detailsFromMapsUrl(final)
  const hints=hintsFromMapsHtml(html)
- let name=details.name||hints.name||''
- if(isConsentTitle(name))name=''
+ let label=details.name||hints.name||''
+ if(isConsentTitle(label))label=''
+ const split=splitMapsPlaceLabel(label)
  let outUrl=details.url
  if(!outUrl){
   try{
@@ -249,7 +287,8 @@ export async function expandMapsUrl(url,request=fetch){
  return {
   url:outUrl,
   html,
-  name,
+  name:split.name,
+  area:details.area||split.area||'',
   dataId:details.dataId||hints.dataId||'',
   coords:details.coords||hints.coords||''
  }
@@ -324,9 +363,9 @@ export async function resolveMapsShare({url='',text='',locale='en'}={},braveKey=
  if(!seed)return emptyResolve()
  const token=seed.match(/https?:\/\/[^\s<>，。]+/i)?.[0]?.replace(/[.,;!）】]+$/,'')||''
  if(!token)return emptyResolve()
- let expanded={url:'',html:'',name:'',dataId:'',coords:''}
+ let expanded={url:'',html:'',name:'',area:'',dataId:'',coords:''}
  try{expanded=await expandMapsUrl(token,request)}catch{
-  expanded={url:token,html:'',name:'',dataId:'',coords:''}
+  expanded={url:token,html:'',name:'',area:'',dataId:'',coords:''}
  }
  const fromUrl=detailsFromMapsUrl(expanded.url||token)
  if(!fromUrl.url&&!expanded.url){
@@ -337,8 +376,16 @@ export async function resolveMapsShare({url='',text='',locale='en'}={},braveKey=
  }
  const language=typeof locale==='string'&&/^[a-z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$/.test(locale)?locale.split('-')[0]:'en'
  let name=fromUrl.name||expanded.name||''
+ let area=fromUrl.area||expanded.area||''
  if(isConsentTitle(name))name=''
- let area='',category='',dataId=fromUrl.dataId||expanded.dataId||'',source=name?'url':''
+ if(looksLikeMapsSlug(name)&&!area){
+  const split=splitMapsPlaceLabel(name)
+  name=split.name
+  area=split.area||area
+ }
+ name=decodeMapsLabel(name)
+ if(isConsentTitle(name))name=''
+ let category='',dataId=fromUrl.dataId||expanded.dataId||'',source=name?'url':''
  let rating=0,intro='',reviews=[]
  const coords=fromUrl.coords||expanded.coords||''
  // Never query enrichment APIs with a consent interstitial title; prefer place URL / short token.
@@ -347,9 +394,10 @@ export async function resolveMapsShare({url='',text='',locale='en'}={},braveKey=
   try{
    const hit=await mapsPlace(query,language,serpKey,request,coords)
    if(hit){
-    // SerpAPI never hits consent HTML — prefer it whenever HTML/URL name was missing or junk.
-    if(!name||isConsentTitle(name))name=hit.name
-    area=hit.area||area
+    // Prefer SerpAPI over URL slugs / consent junk — it never hits consent HTML.
+    if(!name||isConsentTitle(name)||looksLikeMapsSlug(name))name=hit.name
+    if(!area||looksLikeMapsSlug(area))area=hit.area||area
+    else area=area||hit.area
     category=hit.category||category
     dataId=dataId||hit.dataId
     rating=hit.rating||rating
