@@ -10,9 +10,9 @@
 
 ## 地点介绍与口碑
 
-翻面可阅读三张里斯本示例卡的中文摘记，标注日期和出处，内容为手工整理的快照。自建地点不套用示例评价。网页、iOS 和 Android 打开卡片时不联网，点击「查找百科介绍」才会向 Wikipedia 查询名称与位置。也可以点链接在 Google 搜索近一个月的评价网页。搜索可能出现同名分店，网页时间不等于评论时间。
+翻面可阅读三张里斯本示例卡的中文摘记，标注日期和出处，内容为手工整理的快照。自建地点不套用示例评价。配置 **SERPAPI_KEY** 后，翻面可在应用内加载 **Google Maps** 评价摘记，并尽量附带 **Tripadvisor / Yelp** 片段（同一密钥）。无密钥时点「查找百科介绍」查 Wikipedia，可选打开 Tripadvisor / Yelp 网页；不再默认跳到「店名 + reviews」的 Google 网页搜索。同名分店仍可能对错地点。
 
-分享入库时会展开短链并补全店名、地址、分类；有 **SERPAPI_KEY** 时还会写入评分、简介与最新评价（与网页 `server.mjs` 同一套 SerpAPI Maps / Reviews）。没有密钥时走 Nominatim + Wikipedia（免费）。**SERPAPI_KEY 是唯一需要你配置的密钥**（一次即可）：
+分享入库时会展开短链并补全店名、地址、分类；有 **SERPAPI_KEY** 时还会写入评分、简介与最新 Maps 评价（与网页 `server.mjs` 同一套 SerpAPI）。翻面刷新时再拉 Tripadvisor / Yelp。没有密钥时走 Nominatim + Wikipedia（免费）。**SERPAPI_KEY 是唯一需要你配置的密钥**（一次即可）：
 
 | 端 | 一次配置 |
 |----|----------|
@@ -48,4 +48,4 @@
 
 ## 语言和最新评价
 
-界面随设备语言使用简体中文、英语、葡萄牙语或西班牙语。原生分享与网页服务在配置 **SERPAPI_KEY** 后都会按设备语言拉取 Maps 评价（译文优先）。无密钥时用 Nominatim + Wikipedia。
+界面随设备语言使用简体中文、英语、葡萄牙语或西班牙语。原生分享与网页服务在配置 **SERPAPI_KEY** 后都会按设备语言拉取 Maps 评价（译文优先）；翻面「载入 / 刷新应用内评价」还会尝试 Tripadvisor 与 Yelp。无密钥时用 Nominatim + Wikipedia。

@@ -1,7 +1,7 @@
 import Foundation
 
 enum AppSecrets {
-    /// Google Maps place + reviews via SerpAPI. Empty → Nominatim / Wikipedia only.
+    /// SerpAPI key for Maps place + in-app Maps / Tripadvisor / Yelp reviews. Empty → Nominatim / Wikipedia only.
     static var serpAPIKey: String {
         if let env = ProcessInfo.processInfo.environment["SERPAPI_KEY"]?
             .trimmingCharacters(in: .whitespacesAndNewlines), !env.isEmpty {
