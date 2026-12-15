@@ -131,9 +131,15 @@ final class PocketScene: UIResponder, UIWindowSceneDelegate, WKNavigationDelegat
             }
         }
     }
+    /// Escape a Swift string as a JS/JSON string literal (including quotes).
+    /// NSJSONSerialization rejects a bare String as top-level, so wrap in an array.
     nonisolated private static func jsString(_ value: String) -> String {
-        let data = try? JSONSerialization.data(withJSONObject: value)
-        return data.flatMap { String(data: $0, encoding: .utf8) } ?? "\"\""
+        guard let data = try? JSONSerialization.data(withJSONObject: [value]),
+              let json = String(data: data, encoding: .utf8),
+              json.hasPrefix("["), json.hasSuffix("]"), json.count >= 2 else {
+            return "\"\""
+        }
+        return String(json.dropFirst().dropLast())
     }
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let url = action.request.url, !url.isFileURL else { decisionHandler(.allow); return }
