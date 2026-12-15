@@ -26,6 +26,7 @@ public class MainActivity extends Activity {
         chooser = null;
     }
     private boolean ready;
+    private boolean bridgeReady;
     private final ArrayDeque<String> pending = new ArrayDeque<>();
 
     @Override public void onCreate(Bundle saved) {
@@ -58,11 +59,21 @@ public class MainActivity extends Activity {
         }, "DeviceLocale");
         view.addJavascriptInterface(new Object() {
             @JavascriptInterface public void lookup(String id, String text, String url) {
-                String lang = getResources().getConfiguration().getLocales().get(0).toLanguageTag();
+                final String lang = getResources().getConfiguration().getLocales().get(0).toLanguageTag();
+                final String resolveId = id == null ? "" : id;
                 new Thread(() -> {
-                    String json = PlaceResolver.lookup(text, url, lang);
-                    runOnUiThread(() -> view.evaluateJavascript(
-                        "window.placeResolveDone(" + JSONObject.quote(id) + "," + json + ",null)", null));
+                    String json = "{}";
+                    try {
+                        json = PlaceResolver.lookup(text, url, lang);
+                    } catch (Throwable ignored) {
+                        json = "{}";
+                    }
+                    final String payload = json == null || json.isEmpty() ? "{}" : json;
+                    runOnUiThread(() -> {
+                        if (view == null) return;
+                        view.evaluateJavascript(
+                            "window.placeResolveDone(" + JSONObject.quote(resolveId) + "," + payload + ",null)", null);
+                    });
                 }, "place-resolve").start();
             }
         }, "PlaceResolveBridge");
@@ -79,21 +90,37 @@ public class MainActivity extends Activity {
         });
         view.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView w, WebResourceRequest request) {
-                if ("https".equals(request.getUrl().getScheme()) || "http".equals(request.getUrl().getScheme()))
+                String scheme = request.getUrl().getScheme();
+                if ("https".equals(scheme) || "http".equals(scheme)) {
                     startActivity(new Intent(Intent.ACTION_VIEW, request.getUrl()));
-                return true;
+                    return true;
+                }
+                // Allow file/asset navigations so the shell can load; block the rest.
+                return !"file".equals(scheme);
             }
             @Override public void onPageFinished(WebView w, String url) {
+                if (bridgeReady) {
+                    ready = true;
+                    deliver();
+                    return;
+                }
                 w.evaluateJavascript(
                     "if(document.head&&!document.querySelector('meta[name=place-resolve]')){" +
                     "var m=document.createElement('meta');m.name='place-resolve';m.content='native';document.head.appendChild(m);}" +
                     "window.__placeResolvePending=window.__placeResolvePending||{};" +
                     "window.placeResolveDone=function(id,result,error){var p=window.__placeResolvePending[id];if(!p)return;" +
-                    "delete window.__placeResolvePending[id];if(error)p.reject(new Error(error));else p.resolve(result);};" +
+                    "delete window.__placeResolvePending[id];clearTimeout(p.timer);" +
+                    "if(error)p.reject(new Error(error));else p.resolve(result||{});};" +
                     "window.PlaceResolve={lookup:function(text,url){return new Promise(function(resolve,reject){" +
-                    "var id=Math.random().toString(36).slice(2);window.__placeResolvePending[id]={resolve:resolve,reject:reject};" +
-                    "PlaceResolveBridge.lookup(id,String(text||''),String(url||''));});}};",
+                    "var id=Math.random().toString(36).slice(2);" +
+                    "var timer=setTimeout(function(){var p=window.__placeResolvePending[id];if(!p)return;" +
+                    "delete window.__placeResolvePending[id];p.reject(new Error('timeout'));},8000);" +
+                    "window.__placeResolvePending[id]={resolve:resolve,reject:reject,timer:timer};" +
+                    "try{PlaceResolveBridge.lookup(id,String(text||''),String(url||''));}" +
+                    "catch(err){delete window.__placeResolvePending[id];clearTimeout(timer);reject(err);}" +
+                    "});}};",
                     value -> {
+                        bridgeReady = true;
                         ready = true;
                         deliver();
                     });

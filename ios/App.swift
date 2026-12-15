@@ -16,6 +16,7 @@ final class PocketScene: UIResponder, UIWindowSceneDelegate, WKNavigationDelegat
     let web = WKWebView()
     let dir = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.com.comexcyc.pocketplaces")
     var ready = false
+    private var deliveredShares = Set<String>()
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
         guard let scene = scene as? UIWindowScene else { return }
@@ -44,13 +45,22 @@ final class PocketScene: UIResponder, UIWindowSceneDelegate, WKNavigationDelegat
         window.__placeResolvePending=window.__placeResolvePending||{};
         window.placeResolveDone=function(id,result,error){
           var p=window.__placeResolvePending[id];if(!p)return;delete window.__placeResolvePending[id];
-          if(error)p.reject(new Error(error));else p.resolve(result);
+          clearTimeout(p.timer);
+          if(error)p.reject(new Error(error));else p.resolve(result||{});
         };
         window.PlaceResolve={lookup:function(text,url){
           return new Promise(function(resolve,reject){
             var id=Math.random().toString(36).slice(2);
-            window.__placeResolvePending[id]={resolve:resolve,reject:reject};
-            window.webkit.messageHandlers.placeResolve.postMessage({id:id,text:String(text||''),url:String(url||'')});
+            var timer=setTimeout(function(){
+              var p=window.__placeResolvePending[id];if(!p)return;delete window.__placeResolvePending[id];
+              p.reject(new Error('timeout'));
+            },8000);
+            window.__placeResolvePending[id]={resolve:resolve,reject:reject,timer:timer};
+            try{
+              window.webkit.messageHandlers.placeResolve.postMessage({id:id,text:String(text||''),url:String(url||'')});
+            }catch(err){
+              delete window.__placeResolvePending[id];clearTimeout(timer);reject(err);
+            }
           });
         }};
         """
@@ -75,6 +85,8 @@ final class PocketScene: UIResponder, UIWindowSceneDelegate, WKNavigationDelegat
     func sceneDidBecomeActive(_ scene: UIScene) { drain() }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         ready = true
+        // Page JS was rebuilt; allow pending .share files to be delivered again.
+        deliveredShares.removeAll()
         drain()
         webView.evaluateJavaScript("""
         if(document.head&&!document.querySelector('meta[name=place-resolve]')){
@@ -85,14 +97,17 @@ final class PocketScene: UIResponder, UIWindowSceneDelegate, WKNavigationDelegat
     func drain() {
         guard ready, let dir, let files = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else { return }
         for file in files where file.pathExtension == "share" {
-            if let text = try? String(contentsOf: file, encoding: .utf8) {
-                web.callAsyncJavaScript("window.receive(id,text)", arguments: ["id":file.lastPathComponent,"text":text], in: nil, in: .page, completionHandler: nil)
-            }
+            let id = file.lastPathComponent
+            if deliveredShares.contains(id) { continue }
+            guard let text = try? String(contentsOf: file, encoding: .utf8) else { continue }
+            deliveredShares.insert(id)
+            web.callAsyncJavaScript("window.receive(id,text)", arguments: ["id": id, "text": text], in: nil, in: .page, completionHandler: nil)
         }
     }
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         if message.name == "done" {
             guard let dir, let id = message.body as? String, id.hasSuffix(".share"), UUID(uuidString: String(id.dropLast(6))) != nil else { return }
+            deliveredShares.remove(id)
             try? FileManager.default.removeItem(at: dir.appendingPathComponent(id))
             return
         }
@@ -101,7 +116,7 @@ final class PocketScene: UIResponder, UIWindowSceneDelegate, WKNavigationDelegat
         let text = body["text"] as? String ?? ""
         let url = body["url"] as? String ?? ""
         let language = Locale.preferredLanguages.first ?? "en"
-        Task {
+        Task.detached(priority: .userInitiated) { [weak web] in
             let result = await MapsResolve.lookup(text: text, url: url, language: language)
             let payload: String
             if let data = try? JSONSerialization.data(withJSONObject: result),
@@ -112,11 +127,11 @@ final class PocketScene: UIResponder, UIWindowSceneDelegate, WKNavigationDelegat
             }
             let script = "window.placeResolveDone(\(Self.jsString(id)),\(payload),null)"
             await MainActor.run {
-                web.evaluateJavaScript(script, completionHandler: nil)
+                web?.evaluateJavaScript(script, completionHandler: nil)
             }
         }
     }
-    private static func jsString(_ value: String) -> String {
+    nonisolated private static func jsString(_ value: String) -> String {
         let data = try? JSONSerialization.data(withJSONObject: value)
         return data.flatMap { String(data: $0, encoding: .utf8) } ?? "\"\""
     }
@@ -141,12 +156,13 @@ final class PocketScene: UIResponder, UIWindowSceneDelegate, WKNavigationDelegat
 enum MapsResolve {
     private static let session: URLSession = {
         let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 8
+        config.timeoutIntervalForRequest = 6
+        config.timeoutIntervalForResource = 7
         config.httpAdditionalHeaders = ["User-Agent": "PocketPlaces/0.1"]
         return URLSession(configuration: config)
     }()
 
-    static func lookup(text: String, url: String, language: String) async -> [String: String] {
+    nonisolated static func lookup(text: String, url: String, language: String) async -> [String: String] {
         let seed = [url, text].first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? ""
         guard let token = firstURL(in: seed) else {
             return empty()
@@ -175,17 +191,17 @@ enum MapsResolve {
         ]
     }
 
-    private static func empty() -> [String: String] {
+    nonisolated private static func empty() -> [String: String] {
         ["url": "", "name": "", "area": "", "category": "", "dataId": "", "source": ""]
     }
 
-    private static func firstURL(in raw: String) -> String? {
+    nonisolated private static func firstURL(in raw: String) -> String? {
         let pattern = #"https?://[^\s<>，。]+"#
         guard let match = raw.range(of: pattern, options: [.regularExpression, .caseInsensitive]) else { return nil }
         return String(raw[match]).replacingOccurrences(of: #"[.,;!）】]+$"#, with: "", options: .regularExpression)
     }
 
-    private static func isMapsHost(_ host: String, path: String) -> Bool {
+    nonisolated private static func isMapsHost(_ host: String, path: String) -> Bool {
         let h = host.lowercased()
         if h == "maps.app.goo.gl" { return true }
         if h == "goo.gl" && path.hasPrefix("/maps/") { return true }
@@ -193,16 +209,18 @@ enum MapsResolve {
         return google && (h.hasPrefix("maps.") || path.hasPrefix("/maps/") || path == "/maps")
     }
 
-    private static func isShort(_ url: URL) -> Bool {
+    nonisolated private static func isShort(_ url: URL) -> Bool {
         let h = url.host?.lowercased() ?? ""
         return h == "maps.app.goo.gl" || (h == "goo.gl" && url.path.hasPrefix("/maps/"))
     }
 
-    private static func expand(_ raw: String) async -> String {
+    nonisolated private static func expand(_ raw: String) async -> String {
         guard let start = URL(string: raw), isMapsHost(start.host ?? "", path: start.path) else { return raw }
         if !isShort(start) { return raw }
         do {
-            let (_, response) = try await session.data(for: URLRequest(url: start))
+            var request = URLRequest(url: start)
+            request.httpMethod = "GET"
+            let (_, response) = try await session.data(for: request)
             guard let final = response.url else { return raw }
             if isMapsHost(final.host ?? "", path: final.path) { return final.absoluteString }
         } catch {}
@@ -216,7 +234,7 @@ enum MapsResolve {
         var coords = ""
     }
 
-    private static func details(from raw: String) -> Details {
+    nonisolated private static func details(from raw: String) -> Details {
         guard let u = URL(string: raw), isMapsHost(u.host ?? "", path: u.path) else { return Details() }
         var result = Details(url: u.absoluteString)
         let path = u.path
@@ -251,7 +269,7 @@ enum MapsResolve {
         var category = ""
     }
 
-    private static func nominatim(name: String, coords: String, language: String) async -> Geo? {
+    nonisolated private static func nominatim(name: String, coords: String, language: String) async -> Geo? {
         var components = URLComponents(string: "https://nominatim.openstreetmap.org/reverse")!
         var items: [URLQueryItem] = [URLQueryItem(name: "format", value: "json"),
                                      URLQueryItem(name: "accept-language", value: language)]

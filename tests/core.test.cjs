@@ -41,6 +41,21 @@ test('mergeResolved prefers online name/area and category hints',()=>{
  assert.equal(place.cat,1)
  assert.match(place.url,/maps\/place\/Cafe/)
 })
+test('mergeResolved can auto-create from local share text when resolve is empty',()=>{
+ const local=parseShare('Cafe Rio\nLisboa\n'+short)
+ const place=mergeResolved(local,{})
+ assert.equal(place.name,'Cafe Rio')
+ assert.equal(place.url,short)
+ assert.equal(place.area,'Lisboa')
+})
+test('withTimeout rejects hung place resolve work',async()=>{
+ const match=html.match(/function withTimeout\(promise,ms\)\{[\s\S]*?\n\}/)
+ assert.ok(match)
+ const {withTimeout}=new Function(match[0]+';return {withTimeout}')()
+ const started=Date.now()
+ await assert.rejects(()=>withTimeout(new Promise(()=>{}),25))
+ assert.ok(Date.now()-started<400)
+})
 test('expandMapsUrl follows short redirects and resolveMapsShare fills SerpAPI fields',async()=>{
  const {expandMapsUrl,detailsFromMapsUrl,resolveMapsShare}=await import('../server.mjs')
  const long='https://www.google.com/maps/place/Sushi+Bar/@38.72,-9.14,17z/data=!3m1!4b1!4m6!3m5!1s0x1:0x2'
