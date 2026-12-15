@@ -395,6 +395,9 @@ export async function mapsPlace(query,language,key,request=fetch,ll=''){
  if(!place?.title)return null
  const category=[place.type,...(place.types||[])].filter(Boolean).join(' ')
  const rating=typeof place.rating==='number'?place.rating:Number(place.rating)||0
+ const gps=place.gps_coordinates||{}
+ const lat=Number(gps.latitude??gps.lat),lng=Number(gps.longitude??gps.lng??gps.lon)
+ const coords=Number.isFinite(lat)&&Number.isFinite(lng)&&Math.abs(lat)<=90&&Math.abs(lng)<=180?`${lat},${lng}`:''
  return {
   name:place.title,
   area:place.address||place.complete_address||'',
@@ -402,7 +405,8 @@ export async function mapsPlace(query,language,key,request=fetch,ll=''){
   dataId:place.data_id||'',
   rating:rating||0,
   intro:place.description||place.extensions?.["About"]?.[0]||'',
-  url:place.gps_coordinates?`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place.title+' '+(place.address||''))}`:''
+  coords,
+  url:coords?`https://www.google.com/maps/search/?api=1&query=${lat}%2C${lng}`:(place.gps_coordinates?`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place.title+' '+(place.address||''))}`:'')
  }
 }
 
@@ -424,7 +428,10 @@ export async function nominatimLookup({name='',coords='',language='en'}={},reque
   const response=await request(url,{headers,signal:AbortSignal.timeout(6500)})
   if(response.ok){
    const [hit]=await response.json()
-   if(hit?.display_name)return {name:hit.name||name,area:hit.display_name,category:hit.type||hit.class||''}
+   if(hit?.display_name){
+    const hitCoords=Number.isFinite(Number(hit.lat))&&Number.isFinite(Number(hit.lon))?`${hit.lat},${hit.lon}`:''
+    return {name:hit.name||name,area:hit.display_name,category:hit.type||hit.class||'',coords:hitCoords||coords||''}
+   }
   }
  }
  if(coords&&/^-?\d+\.\d+,-?\d+\.\d+$/.test(coords)){
@@ -439,13 +446,13 @@ export async function nominatimLookup({name='',coords='',language='en'}={},reque
   const data=await response.json()
   const area=data.display_name||''
   const placeName=data.name||data.address?.tourism||data.address?.amenity||data.address?.shop||''
-  return area||placeName?{name:placeName,area,category:data.type||data.class||''}:null
+  return area||placeName?{name:placeName,area,category:data.type||data.class||'',coords}:null
  }
  return null
 }
 
 function emptyResolve(){
- return {url:'',name:'',area:'',category:'',dataId:'',source:'',rating:0,intro:'',reviews:[]}
+ return {url:'',name:'',area:'',category:'',dataId:'',source:'',rating:0,intro:'',reviews:[],coords:''}
 }
 
 export async function resolveMapsShare({url='',text='',locale='en'}={},braveKey='',serpKey='',request=fetch){
@@ -477,7 +484,7 @@ export async function resolveMapsShare({url='',text='',locale='en'}={},braveKey=
  if(isConsentTitle(name))name=''
  let category='',dataId=fromUrl.dataId||expanded.dataId||'',source=name?'url':''
  let rating=0,intro='',reviews=[]
- const coords=fromUrl.coords||expanded.coords||''
+ let coords=fromUrl.coords||expanded.coords||''
  // Never query enrichment APIs with a consent interstitial title; prefer place URL / short token.
  const query=name||expanded.url||token
  if(serpKey){
@@ -492,6 +499,7 @@ export async function resolveMapsShare({url='',text='',locale='en'}={},braveKey=
     dataId=dataId||hit.dataId
     rating=hit.rating||rating
     intro=hit.intro||intro
+    if(hit.coords)coords=coords||hit.coords
     source=source||'serpapi'
    }
   }catch{}
@@ -528,6 +536,7 @@ export async function resolveMapsShare({url='',text='',locale='en'}={},braveKey=
     if(isConsentTitle(name))name=''
     area=area||geo.area
     category=category||geo.category
+    if(geo.coords)coords=coords||geo.coords
     source=source||'nominatim'
    }
   }catch{}
@@ -547,7 +556,8 @@ export async function resolveMapsShare({url='',text='',locale='en'}={},braveKey=
   source:source||(fromUrl.url||expanded.url?'url':''),
   rating:rating||0,
   intro:intro||'',
-  reviews
+  reviews,
+  coords:coords||''
  }
 }
 

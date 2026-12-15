@@ -149,15 +149,45 @@ nav button,#tools button{white-space:normal;line-height:1.2}
 @media(max-width:370px){.front i{width:44px;height:42px}.front i svg{width:42px;height:37px}}
 #toast{position:fixed;left:50%;bottom:28px;z-index:40;max-width:min(92vw,420px);padding:12px 16px;border-radius:16px;background:linear-gradient(165deg,#477a65,#235544);color:white;font-size:14px;font-weight:650;box-shadow:0 10px 28px #183b3040;transform:translate(-50%,18px);opacity:0;pointer-events:none;transition:opacity .2s,transform .2s}
 #toast.show{opacity:1;transform:translate(-50%,0)}
+#mode{display:flex;gap:3px;padding:4px;margin:0 0 14px;background:#ece9df;border-radius:4px;box-shadow:inset 0 2px 4px #4e391315}
+#mode button{flex:1;font-size:14px;padding:9px 0;background:none;color:#645e56;border-radius:3px}
+#mode [aria-pressed=true]{background:var(--pine);color:white}
+#browse[hidden],#mapPanel[hidden]{display:none!important}
+#mapPanel{margin:0 calc(-1 * var(--pad)) calc(var(--pad) * -1);padding:0;position:relative}
+#mapBar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 var(--pad) 10px;flex-wrap:wrap}
+#mapBar p{margin:0;font-size:13px;color:#565746;font-weight:540}
+#mapFit{background:#e8eee7;color:var(--pine);font-size:13px;padding:8px 12px}
+#map{position:relative;height:min(72dvh,580px);min-height:300px;width:100%;border-top:1px solid #948269;border-bottom:1px solid #948269;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;background:radial-gradient(ellipse at 50% 42%,#2a4a5e 0%,#1a2a34 42%,#12181c 78%,#0c1014 100%)}
+#globe{display:block;width:100%;height:100%;cursor:grab}
+#globe:active{cursor:grabbing}
+#mapTip{position:absolute;z-index:2;min-width:140px;max-width:min(78vw,260px);padding:10px 12px;border:1px solid #948269;border-radius:4px;background:#fffaf0;box-shadow:4px 5px #0006;pointer-events:auto}
+#mapTip[hidden]{display:none!important}
+#mapTip strong{display:block;font-size:15px;margin-bottom:2px}
+#mapTip span{display:block;font-size:12px;color:#685949}
+#mapTip button{display:block;width:100%;margin-top:8px;padding:8px;background:var(--pine);color:#fff;border-radius:3px}
+#mapEmpty{text-align:center;padding:28px 16px;margin:12px var(--pad);border:1px dashed #d9cdbd;background:#ffffff66;border-radius:4px}
+@media(min-width:640px){#mapPanel{margin-left:0;margin-right:0;border-radius:4px;overflow:hidden}#map{border:1px solid #948269;border-radius:4px}#mapBar{margin-left:0;margin-right:0}}
+@media(prefers-reduced-motion:reduce){#map{background:#1a2a34}}
 </style>
 <main>
 <header><div><small>POCKET PLACES</small><h1><span data-copy="口袋好去处">口袋好去处</span></h1><p id="count"></p></div>
 <div class="geometry" aria-hidden="true"><i></i><i></i><i></i><i></i></div></header>
 <div class="search"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg><input type="search" id="search" placeholder="搜店名、街区或收藏理由" data-placeholder="搜店名、街区或收藏理由" aria-label="搜索收藏" data-aria-label="搜索收藏"></div>
+<nav id="mode" aria-label="视图"><button type="button" id="modeList" aria-pressed="true"><span data-copy="列表">列表</span></button><button type="button" id="modeMap" aria-pressed="false"><span data-copy="地图">地图</span></button></nav>
 <nav id="tabs"></nav><div id="groups"></div>
+<section id="browse">
 <div class="row"><h2 id="heading"></h2><div id="tools"><button id="import"><span data-copy="导入">导入</span></button><button id="add"><span data-copy="＋ 收藏地点">＋ 收藏地点</span></button></div></div>
 <div id="list"></div>
 <div id="blank"><p id="hint"></p><button id="demo"><span data-copy="试试 3 个示例地点">试试 3 个示例地点</span></button></div>
+</section>
+<section id="mapPanel" hidden>
+<div id="mapBar"><p id="mapStatus" role="status"></p><button type="button" id="mapFit"><span data-copy="对准收藏">对准收藏</span></button></div>
+<div id="map" role="application" aria-label="收藏地点地球" data-aria-label="收藏地点地球">
+<canvas id="globe" width="600" height="600" aria-hidden="true"></canvas>
+<div id="mapTip" hidden></div>
+</div>
+<div id="mapEmpty" hidden><p id="mapHint"></p></div>
+</section>
 </main>
 <dialog id="batch" aria-labelledby="batchTitle">
 <div class="row"><h2 id="batchTitle"><span data-copy="导入 Google Maps 收藏">导入 Google Maps 收藏</span></h2><button id="cancelBatch" aria-label="取消导入" data-aria-label="取消导入">✕</button></div>
@@ -208,15 +238,37 @@ function splitMapsPlaceLabel(raw=''){
  if(cut<=0)cut=1
  return {name:parts.slice(0,cut).join(', ').trim()||text,area:parts.slice(cut).join(', ').trim()}
 }
+function normalizeCoords(raw=''){
+ const text=String(raw||'').trim()
+ const m=text.match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)(?:\s|,|$)/)
+ if(!m)return ''
+ const lat=Number(m[1]),lng=Number(m[2])
+ if(!Number.isFinite(lat)||!Number.isFinite(lng)||Math.abs(lat)>90||Math.abs(lng)>180)return ''
+ return `${lat},${lng}`
+}
+function coordsFromMapsUrl(raw=''){
+ const text=String(raw||'')
+ const at=text.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/)
+ if(at)return normalizeCoords(at[1]+','+at[2])
+ try{
+  const u=new URL(text.match(/https?:\/\/[^\s<>，。]+/i)?.[0]?.replace(/[.,;!）】]+$/,'')||text)
+  for(const key of ['ll','center','q','query']){
+   const value=u.searchParams.get(key)||''
+   const m=value.match(/(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)/)
+   if(m)return normalizeCoords(m[1]+','+m[2])
+  }
+ }catch{}
+ return ''
+}
 function extract(raw){
  const token=raw.match(/https?:\/\/[^\s<>，。]+/i)?.[0]
- if(!token)return {url:'',name:'',area:''}
+ if(!token)return {url:'',name:'',area:'',coords:''}
  const url=token.replace(/[.,;!）】]+$/,'')
  try{
   const u=new URL(url), h=u.hostname
   const valid=h==='maps.app.goo.gl'||(h==='goo.gl'&&u.pathname.startsWith('/maps/'))||
     (/^(?:(?:www|maps)\.)?google\.(?:com|[a-z]{2}|co\.[a-z]{2}|com\.[a-z]{2})$/.test(h)&&(h.startsWith('maps.')||/^\/maps(\/|$)/.test(u.pathname)))
-  if(!valid||u.username||u.password)return {url:'',name:'',area:''}
+  if(!valid||u.username||u.password)return {url:'',name:'',area:'',coords:''}
   const path=u.pathname.match(/\/maps\/(?:place|search)\/([^/]+)/)?.[1]
   let label=path?decodeMapsLabel(path):decodeMapsLabel(u.searchParams.get('query')||u.searchParams.get('q')||'')
   if(/^(@|[-+]?\d+\.\d+,|place_id:)/.test(label))label=''
@@ -224,12 +276,12 @@ function extract(raw){
   let title=raw.replace(token,'').trim().split(/[\n·]/)[0].replace(/(?:on )?google maps.*$/i,'').trim()
   title=title.replace(/\s*[-–—|·•]\s*Google Maps\s*$/i,'').trim()
   if(/^(?:shared?(?:\s+from|\s+via)?|via google|google maps|check out|sent from)$/i.test(title))title=''
-  return {url,name:split.name||title,area:split.area||''}
- }catch{return {url:'',name:'',area:''}}
+  return {url,name:split.name||title,area:split.area||'',coords:coordsFromMapsUrl(url)}
+ }catch{return {url:'',name:'',area:'',coords:''}}
 }
 function parseShare(raw){
- const {url,name:fromUrl,area:areaFromUrl}=extract(raw)
- if(!url)return {url:'',name:'',area:'',note:'',cat:5}
+ const {url,name:fromUrl,area:areaFromUrl,coords:coordsFromUrl}=extract(raw)
+ if(!url)return {url:'',name:'',area:'',note:'',cat:5,coords:''}
  const token=raw.match(/https?:\/\/[^\s<>，。]+/i)?.[0]||''
  const clutter=/^(?:open(?:s|ing)?(?: now)?|closed|aberto|fechado|abierto|cerrado|get directions|directions|导航|路线|路線|indicar(?:ões)?|cómo llegar|shared?(?:\s+from|\s+via)?|check out|i['’]?m at|veja|mira|分享(?:自|来自)?|sent from|via google|google maps)$/i
  const rating=/[★⭐]|^\s*[\d.,]+\s*(?:\/\s*5)?(?:\s*[\(（].*)?$|\b(?:reviews?|avalia(?:ções)?|opiniones|评价|評分)\b/i
@@ -278,12 +330,12 @@ function parseShare(raw){
   if(bits.length>1&&bits[0].trim()){name=bits.shift().trim();area=bits.join(' · ').trim()}
  }
  const cat=[name,...hints,note].map(classify).find(c=>c!==5)??5
- return {url,name:name||'',area:area||'',note:note||'',cat}
+ return {url,name:name||'',area:area||'',note:note||'',cat,coords:coordsFromUrl||coordsFromMapsUrl(raw)||''}
 }
 function placeFromShare(raw){
  const p=parseShare(raw)
  if(!p.url||!p.name)return null
- return {name:p.name,url:p.url,area:p.area,note:p.note,tags:'',collection:'',cat:p.cat,stage:0,added:Date.now(),dataId:'',rating:0,intro:'',reviews:[],tripadvisor:[],yelp:[]}
+ return {name:p.name,url:p.url,area:p.area,note:p.note,tags:'',collection:'',cat:p.cat,stage:0,added:Date.now(),dataId:'',rating:0,intro:'',reviews:[],tripadvisor:[],yelp:[],coords:p.coords||''}
 }
 function isConsentTitle(raw=''){
  const n=String(raw||'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/\s+/g,' ').trim()
@@ -315,7 +367,8 @@ function mergeResolved(local,remote){
  const reviews=pack(remote?.reviews).slice(0,5)
  const tripadvisor=pack(remote?.tripadvisor).slice(0,3)
  const yelp=pack(remote?.yelp).slice(0,3)
- return {name,url,area,note,tags:'',collection:'',cat,stage:0,added:Date.now(),dataId,rating,intro,reviews,tripadvisor,yelp}
+ const coords=normalizeCoords(remote?.coords)||coordsFromMapsUrl(url)||normalizeCoords(local.coords)||''
+ return {name,url,area,note,tags:'',collection:'',cat,stage:0,added:Date.now(),dataId,rating,intro,reviews,tripadvisor,yelp,coords}
 }
 function csvRows(text){
  const rows=[]
@@ -345,7 +398,7 @@ function importPlaces(text,collection,seen){
  let duplicates=0,skipped=0
  for(const r of rows.slice(start+1)){
   const read=(...names)=>r[columns.findIndex(c=>names.includes(c))]||''
-  const {name:guess,url}=extract(read(...urls))
+  const {name:guess,url,coords}=extract(read(...urls))
   const name=read('title','name','标题','名称','標題','名稱','título','nome')||guess
   if(!url||!name){skipped++;continue}
   if(seen.has(url)){duplicates++;continue}
@@ -354,8 +407,8 @@ function importPlaces(text,collection,seen){
   const tags=read('tags','标签','標籤','etiquetas')
   const cat=[name,tags,collection,note].map(classify).find(c=>c!==5)??5
   seen.add(url)
-  added.push({name,url,area,note,tags,collection,cat,stage:0,added:Date.now()})
- }
+  added.push({name,url,area,note,tags,collection,cat,stage:0,added:Date.now(),coords:coords||coordsFromMapsUrl(url)||''})
+}
  return {added,duplicates,skipped}
 }
 const guides={
@@ -967,6 +1020,56 @@ const words={
   "Latest reviews unavailable. ",
   "Avaliações recentes indisponíveis. ",
   "Reseñas recientes no disponibles. "
+ ],
+ "列表": [
+  "List",
+  "Lista",
+  "Lista"
+ ],
+ "地图": [
+  "Map",
+  "Mapa",
+  "Mapa"
+ ],
+ "对准收藏": [
+  "Focus places",
+  "Centrar locais",
+  "Centrar lugares"
+ ],
+ "收藏地点地球": [
+  "Saved places globe",
+  "Globo dos locais",
+  "Globo de lugares"
+ ],
+ "地球上 {n} 处 · 另有 {m} 处无坐标": [
+  "{n} on globe · {m} without coords",
+  "{n} no globo · {m} sem coordenadas",
+  "{n} en el globo · {m} sin coordenadas"
+ ],
+ "地球上 {n} 处": [
+  "{n} on globe",
+  "{n} no globo",
+  "{n} en el globo"
+ ],
+ "还没有可显示的坐标。收藏含 @纬度,经度 的地图链接，或从分享解析补全。": [
+  "No coordinates yet. Save a Maps link with @lat,lng, or resolve a share to fill them in.",
+  "Ainda sem coordenadas. Guarde uma ligação com @lat,lng ou resolva uma partilha.",
+  "Aún no hay coordenadas. Guarda un enlace con @lat,lng o resuelve un compartido."
+ ],
+ "打开详情": [
+  "Open details",
+  "Abrir detalhes",
+  "Abrir detalle"
+ ],
+ "拖动旋转 · 捏合缩放": [
+  "Drag to spin · pinch to zoom",
+  "Arraste para girar · belisque para zoom",
+  "Arrastra para girar · pellizca para zoom"
+ ],
+ "叠在一起的 {n} 处": [
+  "{n} places here",
+  "{n} locais aqui",
+  "{n} lugares aquí"
  ]
 }
 const tr=(s,vars={})=>(lang==='zh'?s:words[s]?.[({en:0,pt:1,es:2})[lang]??0]||s).replace(/\{(\w+)\}/g,(m,k)=>vars[k]??m)
@@ -977,8 +1080,17 @@ document.querySelectorAll('[data-copy],[data-placeholder],[data-aria-label]').fo
  for(const attr of ['placeholder','aria-label'])if(el.hasAttribute('data-'+attr))el.setAttribute(attr,tr(el.getAttribute('data-'+attr)))
 })
 const states=[tr('想去'),tr('去过'),tr('想再去')]
-let items=[],group=-1,stage=-1,editing=null,auto=true,inbox=[],active=null
+let items=[],group=-1,stage=-1,editing=null,auto=true,inbox=[],active=null,view='list'
 const key='pocket.v1'
+const demoCoords={
+ Manteigaria:'38.71075,-9.14412',
+ 'Time Out Market':'38.70705,-9.14568',
+ 'Jardim da Estrela':'38.71495,-9.15905'
+}
+const globeState={
+ ready:false,points:[],rotY:-0.55,rotX:0.32,zoom:1,spin:true,
+ drag:null,pinch:null,raf:0,fitted:false,hit:[],pulse:0
+}
 function node(tag,text){const el=document.createElement(tag);el.textContent=text;return el}
 const categoryDrawings={
  plate: `<path d="M12 12v11q0 3 3 4v19m3-34v10q0 4-3 5m0-16v11M51 12q-5 5-5 17h5v17" fill="none" stroke="#80523c" stroke-width="2.4" stroke-linecap="round"/><ellipse cx="32" cy="31" rx="14" ry="15" fill="#b99577"/><circle cx="32" cy="29" r="14" fill="url(#COLOR)"/><circle cx="32" cy="29" r="9" fill="#f3d9b8" stroke="#c49b78"/><path d="M22 24q3-6 10-7" fill="none" stroke="#fffae9" stroke-width="2" stroke-linecap="round"/>`,
@@ -1006,6 +1118,326 @@ function filters(id,labels,current,choose){
   return el
  }))
 }
+function placeCoords(x){
+ return normalizeCoords(x?.coords)||coordsFromMapsUrl(x?.url||'')||normalizeCoords(demoCoords[x?.name])||''
+}
+function filteredRows(){
+ const q=$('search').value.toLowerCase().trim()
+ const matches=items.filter(x=>(stage<0||stage===x.stage)&&[x.name,x.area,x.note,x.collection,x.tags].join(' ').toLowerCase().includes(q))
+ return matches.filter(x=>group<0||x.cat===group)
+}
+function setView(next){
+ view=next==='map'?'map':'list'
+ $('modeList').setAttribute('aria-pressed',view==='list')
+ $('modeMap').setAttribute('aria-pressed',view==='map')
+ $('browse').hidden=view!=='list'
+ $('mapPanel').hidden=view!=='map'
+ if(view==='map')openGlobe(true)
+ else stopGlobeLoop()
+}
+function latLngToVec(lat,lng){
+ const φ=lat*Math.PI/180, λ=lng*Math.PI/180
+ return {x:Math.cos(φ)*Math.cos(λ),y:Math.sin(φ),z:Math.cos(φ)*Math.sin(λ)}
+}
+function rotateVec(v,rotX,rotY){
+ const cy=Math.cos(rotY),sy=Math.sin(rotY)
+ let x=v.x*cy-v.z*sy, z=v.x*sy+v.z*cy, y=v.y
+ const cx=Math.cos(rotX),sx=Math.sin(rotX)
+ const y2=y*cx-z*sx, z2=y*sx+z*cx
+ return {x,y:y2,z:z2}
+}
+function focusGlobe(points){
+ if(!points.length){globeState.rotY=-0.55;globeState.rotX=0.32;globeState.zoom=1;return}
+ const avg={x:0,y:0,z:0}
+ for(const p of points){
+  const v=latLngToVec(p.lat,p.lng)
+  avg.x+=v.x;avg.y+=v.y;avg.z+=v.z
+ }
+ avg.x/=points.length;avg.y/=points.length;avg.z/=points.length
+ const len=Math.hypot(avg.x,avg.y,avg.z)||1
+ avg.x/=len;avg.y/=len;avg.z/=len
+ globeState.rotY=Math.atan2(avg.z,avg.x)
+ globeState.rotX=Math.asin(Math.max(-0.85,Math.min(0.85,avg.y)))
+ let spread=0
+ for(const p of points){
+  const v=latLngToVec(p.lat,p.lng)
+  spread=Math.max(spread,1-(v.x*avg.x+v.y*avg.y+v.z*avg.z))
+ }
+ globeState.zoom=Math.max(1.05,Math.min(2.6,1.2+(points.length===1?0.7:Math.max(0.55,spread*3.4))))
+}
+function hideGlobeTip(){$('mapTip').hidden=true;$('mapTip').replaceChildren()}
+function openPlaceFromGlobe(point){
+ hideGlobeTip()
+ setView('list')
+ const card=[...$('list').children].find(el=>el.querySelector('.front strong')?.textContent===point.x.name)
+ card?.querySelector('.front')?.click()
+}
+function showGlobeTip(points,sx,sy){
+ const list=[].concat(points||[]).filter(Boolean)
+ if(!list.length)return
+ const tip=$('mapTip')
+ tip.replaceChildren()
+ if(list.length===1){
+  const point=list[0]
+  tip.append(node('strong',point.x.name))
+  if(point.x.area)tip.append(node('span',point.x.area))
+  const open=node('button',tr('打开详情'))
+  open.type='button'
+  open.onclick=()=>openPlaceFromGlobe(point)
+  tip.append(open)
+ }else{
+  tip.append(node('strong',tr('叠在一起的 {n} 处',{n:list.length})))
+  for(const point of list){
+   const open=node('button',point.x.name+(point.x.area?' · '+point.x.area:''))
+   open.type='button'
+   open.onclick=()=>openPlaceFromGlobe(point)
+   tip.append(open)
+  }
+ }
+ const box=$('map').getBoundingClientRect()
+ const left=Math.max(8,Math.min(box.width-188,sx+14))
+ const top=Math.max(8,Math.min(box.height-Math.min(180,40+list.length*42),sy-24))
+ tip.style.left=left+'px'
+ tip.style.top=top+'px'
+ tip.hidden=false
+}
+function sizeGlobeCanvas(){
+ const canvas=$('globe'),host=$('map')
+ const dpr=Math.min(window.devicePixelRatio||1,2)
+ const w=Math.max(280,host.clientWidth),h=Math.max(280,host.clientHeight)
+ canvas.width=Math.round(w*dpr)
+ canvas.height=Math.round(h*dpr)
+ canvas.style.width=w+'px'
+ canvas.style.height=h+'px'
+ return {canvas,ctx:canvas.getContext('2d'),w,h,dpr}
+}
+function projectGlobe(v,cx,cy,radius){
+ return {x:cx+v.x*radius,y:cy-v.y*radius,z:v.z,front:v.z>0.02}
+}
+function drawGlobeFrame(){
+ if(view!=='map')return
+ const {canvas,ctx,w,h,dpr}=sizeGlobeCanvas()
+ ctx.setTransform(dpr,0,0,dpr,0,0)
+ ctx.clearRect(0,0,w,h)
+ const cx=w/2,cy=h*0.48
+ const radius=Math.min(w,h)*0.36*globeState.zoom
+ const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches
+ globeState.pulse=(globeState.pulse+0.045)%(Math.PI*2)
+ // Soft stage glow behind the sphere
+ const glow=ctx.createRadialGradient(cx,cy,radius*0.2,cx,cy,radius*1.55)
+ glow.addColorStop(0,'#3d6a7a55')
+ glow.addColorStop(0.45,'#1c334055')
+ glow.addColorStop(1,'#0000')
+ ctx.fillStyle=glow
+ ctx.beginPath();ctx.arc(cx,cy,radius*1.55,0,Math.PI*2);ctx.fill()
+ // Sphere body
+ const ocean=ctx.createRadialGradient(cx-radius*0.35,cy-radius*0.4,radius*0.1,cx,cy,radius)
+ ocean.addColorStop(0,'#6fa3b0')
+ ocean.addColorStop(0.35,'#355f72')
+ ocean.addColorStop(0.78,'#243e52')
+ ocean.addColorStop(1,'#152636')
+ ctx.beginPath();ctx.arc(cx,cy,radius,0,Math.PI*2);ctx.fillStyle=ocean;ctx.fill()
+ // Stylized land bands (not geographic tiles — designed surface)
+ ctx.save()
+ ctx.beginPath();ctx.arc(cx,cy,radius,0,Math.PI*2);ctx.clip()
+ for(let band=-4;band<=4;band++){
+  const y=cy+band*radius*0.18
+  const amp=radius*(0.55+0.08*Math.sin(globeState.rotY*2+band))
+  ctx.beginPath()
+  ctx.moveTo(cx-amp,y)
+  ctx.bezierCurveTo(cx-amp*0.4,y-radius*0.08,cx+amp*0.2,y+radius*0.1,cx+amp,y+radius*0.02)
+  ctx.bezierCurveTo(cx+amp*0.5,y+radius*0.12,cx-amp*0.3,y+radius*0.14,cx-amp,y)
+  ctx.fillStyle=band%2===0?'#3d5a4688':'#4a6b5280'
+  ctx.fill()
+ }
+ // Meridians / parallels for a globe read
+ ctx.strokeStyle='#f5ebd822'
+ ctx.lineWidth=1
+ for(let i=-2;i<=2;i++){
+  const lat=i*28
+  ctx.beginPath()
+  for(let lon=-180;lon<=180;lon+=6){
+   const p=projectGlobe(rotateVec(latLngToVec(lat,lon),globeState.rotX,globeState.rotY),cx,cy,radius)
+   if(lon===-180)ctx.moveTo(p.x,p.y);else if(p.front)ctx.lineTo(p.x,p.y)
+  }
+  ctx.stroke()
+ }
+ for(let lon=-150;lon<=150;lon+=30){
+  ctx.beginPath()
+  for(let lat=-80;lat<=80;lat+=4){
+   const p=projectGlobe(rotateVec(latLngToVec(lat,lon),globeState.rotX,globeState.rotY),cx,cy,radius)
+   if(lat===-80)ctx.moveTo(p.x,p.y);else if(p.front)ctx.lineTo(p.x,p.y)
+  }
+  ctx.stroke()
+ }
+ // Heat blobs + pins (front hemisphere only, back faintly)
+ const dens=new Map()
+ for(const point of globeState.points){
+  const key=point.lat.toFixed(1)+','+point.lng.toFixed(1)
+  dens.set(key,(dens.get(key)||0)+1)
+ }
+ const projected=[]
+ for(const point of globeState.points){
+  const rotated=rotateVec(latLngToVec(point.lat,point.lng),globeState.rotX,globeState.rotY)
+  const p=projectGlobe(rotated,cx,cy,radius)
+  const weight=dens.get(point.lat.toFixed(1)+','+point.lng.toFixed(1))||1
+  const alpha=p.front?0.55+Math.min(0.35,weight*0.12):0.08
+  const bloom=8+weight*5+(p.front?4*Math.sin(globeState.pulse):0)
+  if(p.front||rotated.z>-0.15){
+   const heat=ctx.createRadialGradient(p.x,p.y,0,p.x,p.y,bloom*1.8)
+   heat.addColorStop(0,`rgba(232,193,108,${alpha})`)
+   heat.addColorStop(0.35,`rgba(169,67,49,${alpha*0.85})`)
+   heat.addColorStop(1,'rgba(36,62,82,0)')
+   ctx.fillStyle=heat
+   ctx.beginPath();ctx.arc(p.x,p.y,bloom*1.8,0,Math.PI*2);ctx.fill()
+  }
+  if(p.front)projected.push({point,x:p.x,y:p.y,weight})
+ }
+ // Fan stacked city pins slightly so clusters stay tappable
+ const hits=[]
+ projected.forEach((item,i)=>{
+  const twins=projected.filter(o=>Math.hypot(o.x-item.x,o.y-item.y)<10)
+  let drawX=item.x,drawY=item.y
+  if(twins.length>1){
+   const rank=twins.indexOf(item)
+   const ang=-Math.PI/2+rank*(Math.PI*2/twins.length)
+   drawX+=Math.cos(ang)*Math.min(16,6+twins.length*3)
+   drawY+=Math.sin(ang)*Math.min(16,6+twins.length*3)
+  }
+  const tint=categories[item.point.x.cat]?.[2]||'#a94331'
+  ctx.beginPath();ctx.arc(drawX,drawY,4.2,0,Math.PI*2)
+  ctx.fillStyle=tint;ctx.fill()
+  ctx.strokeStyle='#fffaf0';ctx.lineWidth=1.4;ctx.stroke()
+  hits.push({point:item.point,x:drawX,y:drawY,r:16,cluster:twins.map(t=>t.point)})
+ })
+ globeState.hit=hits
+ // Specular rim + atmosphere for slight 3D
+ const rim=ctx.createRadialGradient(cx-radius*0.45,cy-radius*0.5,radius*0.05,cx,cy,radius)
+ rim.addColorStop(0,'#ffffff55')
+ rim.addColorStop(0.22,'#ffffff14')
+ rim.addColorStop(0.55,'#0000')
+ rim.addColorStop(0.82,'#0000')
+ rim.addColorStop(1,'#0a121866')
+ ctx.beginPath();ctx.arc(cx,cy,radius,0,Math.PI*2);ctx.fillStyle=rim;ctx.fill()
+ ctx.beginPath();ctx.arc(cx,cy,radius,0,Math.PI*2)
+ ctx.strokeStyle='#e8c16c55';ctx.lineWidth=2;ctx.stroke()
+ ctx.restore()
+ // Ground shadow under the sphere
+ ctx.fillStyle='#00000055'
+ ctx.beginPath();ctx.ellipse(cx,cy+radius*0.92,radius*0.62,radius*0.12,0,0,Math.PI*2);ctx.fill()
+ if(globeState.spin&&!globeState.drag&&!globeState.pinch&&!reduce){
+  globeState.rotY+=0.0032
+ }
+}
+function stopGlobeLoop(){
+ if(globeState.raf){cancelAnimationFrame(globeState.raf);globeState.raf=0}
+}
+function startGlobeLoop(){
+ stopGlobeLoop()
+ const tick=()=>{
+  if(view!=='map'){globeState.raf=0;return}
+  drawGlobeFrame()
+  globeState.raf=requestAnimationFrame(tick)
+ }
+ globeState.raf=requestAnimationFrame(tick)
+}
+function bindGlobeOnce(){
+ if(globeState.ready)return
+ const canvas=$('globe')
+ const pointFromEvent=e=>{
+  const box=canvas.getBoundingClientRect()
+  const t=e.touches?e.touches[0]:e
+  return {x:t.clientX-box.left,y:t.clientY-box.top}
+ }
+ const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y)
+ canvas.addEventListener('pointerdown',e=>{
+  if(e.button&&e.button!==0)return
+  hideGlobeTip()
+  canvas.setPointerCapture?.(e.pointerId)
+  globeState.drag={x:e.clientX,y:e.clientY,rotX:globeState.rotX,rotY:globeState.rotY,moved:false}
+  globeState.spin=false
+ })
+ canvas.addEventListener('pointermove',e=>{
+  if(!globeState.drag)return
+  const dx=e.clientX-globeState.drag.x,dy=e.clientY-globeState.drag.y
+  if(Math.hypot(dx,dy)>4)globeState.drag.moved=true
+  globeState.rotY=globeState.drag.rotY+dx*0.005
+  globeState.rotX=Math.max(-1.1,Math.min(1.1,globeState.drag.rotX+dy*0.004))
+ })
+ canvas.addEventListener('pointerup',e=>{
+  if(!globeState.drag)return
+  const wasDrag=globeState.drag
+  globeState.drag=null
+  globeState.spin=true
+  if(wasDrag.moved)return
+  const local=pointFromEvent(e)
+  const nearby=globeState.hit.filter(h=>Math.hypot(h.x-local.x,h.y-local.y)<=h.r)
+  if(!nearby.length)return
+  const clustered=[]
+  for(const hit of nearby){
+   for(const point of hit.cluster||[hit.point]){
+    if(!clustered.includes(point))clustered.push(point)
+   }
+  }
+  showGlobeTip(clustered,nearby[0].x,nearby[0].y)
+ })
+ canvas.addEventListener('pointercancel',()=>{globeState.drag=null;globeState.spin=true})
+ canvas.addEventListener('wheel',e=>{
+  e.preventDefault()
+  globeState.zoom=Math.max(0.85,Math.min(2.5,globeState.zoom*(e.deltaY>0?0.94:1.06)))
+ },{passive:false})
+ canvas.addEventListener('touchstart',e=>{
+  if(e.touches.length===2){
+   const a=pointFromEvent({touches:[e.touches[0]]}),b=pointFromEvent({touches:[e.touches[1]]})
+   globeState.pinch={dist:dist(a,b),zoom:globeState.zoom}
+   globeState.drag=null
+   globeState.spin=false
+  }
+ },{passive:true})
+ canvas.addEventListener('touchmove',e=>{
+  if(e.touches.length===2&&globeState.pinch){
+   e.preventDefault()
+   const a={x:e.touches[0].clientX,y:e.touches[0].clientY}
+   const b={x:e.touches[1].clientX,y:e.touches[1].clientY}
+   const box=canvas.getBoundingClientRect()
+   a.x-=box.left;a.y-=box.top;b.x-=box.left;b.y-=box.top
+   const scale=dist(a,b)/(globeState.pinch.dist||1)
+   globeState.zoom=Math.max(0.85,Math.min(2.5,globeState.pinch.zoom*scale))
+  }
+ },{passive:false})
+ canvas.addEventListener('touchend',()=>{globeState.pinch=null;if(!globeState.drag)globeState.spin=true})
+ window.addEventListener('resize',()=>{if(view==='map')drawGlobeFrame()})
+ globeState.ready=true
+}
+function syncGlobe(fit=false){
+ if(view!=='map')return
+ bindGlobeOnce()
+ const rows=filteredRows()
+ const pinned=rows.map(x=>{
+  const coords=placeCoords(x)
+  if(!coords)return null
+  const [lat,lng]=coords.split(',').map(Number)
+  return {x,lat,lng,coords}
+ }).filter(Boolean)
+ const missing=rows.length-pinned.length
+ $('mapStatus').textContent=pinned.length
+  ?(missing?tr('地球上 {n} 处 · 另有 {m} 处无坐标',{n:pinned.length,m:missing}):tr('地球上 {n} 处',{n:pinned.length}))
+  +(pinned.length?' · '+tr('拖动旋转 · 捏合缩放'):'')
+  :tr('还没有可显示的坐标。收藏含 @纬度,经度 的地图链接，或从分享解析补全。')
+ $('mapEmpty').hidden=!!pinned.length||!rows.length
+ $('mapHint').textContent=tr('还没有可显示的坐标。收藏含 @纬度,经度 的地图链接，或从分享解析补全。')
+ globeState.points=pinned
+ if(fit||!globeState.fitted){
+  focusGlobe(pinned)
+  globeState.fitted=true
+ }
+ hideGlobeTip()
+ startGlobeLoop()
+}
+function openGlobe(fit=false){
+ if(fit)globeState.fitted=false
+ syncGlobe(true)
+}
 function render(){
  $('count').textContent=items.length?tr('已收藏 {n} 处 · {m} 处想去',{n:items.length,m:items.filter(x=>x.stage===0).length}):tr('把喜欢的地方，装进口袋。')
  const q=$('search').value.toLowerCase().trim()
@@ -1025,6 +1457,12 @@ function render(){
  $('demo').hidden=!!items.length
  $('hint').textContent=items.length?tr('没有匹配的地点，换个分类或关键词吧。'):tr('点「＋ 收藏地点」，贴入 Google Maps 链接。')
  $('list').replaceChildren(...rows.map(placeCard))
+ $('modeList').setAttribute('aria-pressed',view==='list')
+ $('modeMap').setAttribute('aria-pressed',view==='map')
+ $('browse').hidden=view!=='list'
+ $('mapPanel').hidden=view!=='map'
+ if(view==='map')openGlobe(true)
+ else stopGlobeLoop()
 }
 function external(label,url){
  const a=node('a',label+' ↗')
@@ -1394,13 +1832,14 @@ async function ingestShare(text){
 function commit(next){
  try{localStorage.setItem(key,JSON.stringify(next))}
  catch{alert(tr('无法写入本机存储，请检查可用空间。'));return false}
- items=next;group=stage=-1;$('search').value='';render();return true
+ items=next;group=stage=-1;$('search').value='';globeState.fitted=false;render();return true
 }
 $('form').onsubmit=e=>{
  e.preventDefault()
- const name=$('name').value.trim(),url=extract($('link').value).url
+ const name=$('name').value.trim(),parsed=extract($('link').value),url=parsed.url
  if(!name)return alert(tr('请填写地点名称'))
- const x={...(editing||{added:Date.now()}),name,url,cat:$('cat').selectedIndex,stage:$('status').selectedIndex,area:$('area').value.trim(),note:$('note').value.trim()}
+ const coords=normalizeCoords(editing?.coords)||parsed.coords||coordsFromMapsUrl(url)||''
+ const x={...(editing||{added:Date.now()}),name,url,cat:$('cat').selectedIndex,stage:$('status').selectedIndex,area:$('area').value.trim(),note:$('note').value.trim(),coords}
  if(url&&items.some(y=>y!==editing&&y.url===url))return alert(tr('这个链接已经收藏过啦'))
  if(commit([x,...items.filter(y=>y!==editing)]))$('sheet').close()
 }
@@ -1411,7 +1850,10 @@ $('link').oninput=parseLink
 $('name').oninput=()=>{if(auto)$('cat').selectedIndex=classify($('name').value)}
 $('cat').onchange=()=>auto=false
 $('search').oninput=render
-$('demo').onclick=()=>commit([['Manteigaria',2,2,'趁热吃蛋挞'],['Time Out Market',0,0,'周末约朋友一起吃'],['Jardim da Estrela',3,1,'带本书来晒太阳']].map(([name,cat,stage,note])=>({name,cat,stage,note:'示例 · '+note,url:'',area:'Lisboa'})))
+$('modeList').onclick=()=>setView('list')
+$('modeMap').onclick=()=>setView('map')
+$('mapFit').onclick=()=>{globeState.fitted=false;syncGlobe(true)}
+$('demo').onclick=()=>commit([['Manteigaria',2,2,'趁热吃蛋挞'],['Time Out Market',0,0,'周末约朋友一起吃'],['Jardim da Estrela',3,1,'带本书来晒太阳']].map(([name,cat,stage,note])=>({name,cat,stage,note:'示例 · '+note,url:'',area:'Lisboa',coords:demoCoords[name]||''})))
 categories.forEach(c=>$('cat').add(new Option(tr(c[1]))))
 states.forEach(s=>$('status').add(new Option(s)))
 let pendingImport=[],revision=0
@@ -1466,8 +1908,10 @@ $('sheet').onclose=()=>finishShare()
 try{
  items=JSON.parse(localStorage.getItem(key)||'[]')
  if(!Array.isArray(items))throw Error('bad store')
- items=items.filter(x=>x&&typeof x==='object').map(x=>({
-  name:String(x.name||''),url:String(x.url||''),area:String(x.area||''),note:String(x.note||''),
+ items=items.filter(x=>x&&typeof x==='object').map(x=>{
+  const url=String(x.url||'')
+  return {
+  name:String(x.name||''),url,area:String(x.area||''),note:String(x.note||''),
   tags:String(x.tags||''),collection:String(x.collection||''),
   cat:Number.isInteger(x.cat)?x.cat:5,stage:Number.isInteger(x.stage)?x.stage:0,
   added:Number(x.added)||Date.now(),
@@ -1483,8 +1927,9 @@ try{
   yelp:Array.isArray(x.yelp)?x.yelp.filter(r=>r&&r.text).map(r=>({
    author:String(r.author||''),date:String(r.date||''),rating:Number(r.rating)||0,
    text:String(r.text||''),source:'yelp'
-  })).slice(0,3):[]
- }))
+  })).slice(0,3):[],
+  coords:normalizeCoords(x.coords)||coordsFromMapsUrl(url)||normalizeCoords(demoCoords[String(x.name||'')])||''
+ }})
  render()
 }catch{items=[];try{localStorage.removeItem(key)}catch{}alert(tr('无法读取收藏，请检查本机存储。'));render()}
 </script>

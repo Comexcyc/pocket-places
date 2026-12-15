@@ -235,7 +235,7 @@ enum MapsResolve {
         if isConsentTitle(name) { name = "" }
         var category = ""
         var dataId = details.dataId.isEmpty ? expanded.dataId : details.dataId
-        let coords = details.coords.isEmpty ? expanded.coords : details.coords
+        var coords = details.coords.isEmpty ? expanded.coords : details.coords
         var source = name.isEmpty ? "" : "url"
         var rating = 0.0
         var intro = ""
@@ -252,6 +252,7 @@ enum MapsResolve {
                 if dataId.isEmpty { dataId = hit.dataId }
                 if rating == 0 { rating = hit.rating }
                 if intro.isEmpty { intro = hit.intro }
+                if coords.isEmpty && !hit.coords.isEmpty { coords = hit.coords }
                 if source.isEmpty { source = "serpapi" }
             }
         }
@@ -263,6 +264,7 @@ enum MapsResolve {
                 }
                 if area.isEmpty { area = geo.area }
                 if category.isEmpty { category = geo.category }
+                if coords.isEmpty && !geo.coords.isEmpty { coords = geo.coords }
                 if source.isEmpty { source = "nominatim" }
             }
         }
@@ -280,7 +282,8 @@ enum MapsResolve {
             "source": source.isEmpty ? (finalURL.isEmpty ? "" : "url") : source,
             "rating": rating,
             "intro": intro,
-            "reviews": reviews
+            "reviews": reviews,
+            "coords": coords
         ]
     }
 
@@ -291,6 +294,7 @@ enum MapsResolve {
         var dataId = ""
         var rating = 0.0
         var intro = ""
+        var coords = ""
     }
 
     nonisolated private static func serpMaps(query: String, language: String, key: String, coords: String) async -> SerpPlace? {
@@ -323,13 +327,22 @@ enum MapsResolve {
             else if let number = place["rating"] as? Int { ratingValue = Double(number) }
             else if let text = place["rating"] as? String { ratingValue = Double(text) ?? 0 }
             else { ratingValue = 0 }
+            var hitCoords = ""
+            if let gps = place["gps_coordinates"] as? [String: Any] {
+                let lat = (gps["latitude"] as? Double) ?? (gps["lat"] as? Double)
+                let lng = (gps["longitude"] as? Double) ?? (gps["lng"] as? Double) ?? (gps["lon"] as? Double)
+                if let lat, let lng, abs(lat) <= 90, abs(lng) <= 180 {
+                    hitCoords = "\(lat),\(lng)"
+                }
+            }
             return SerpPlace(
                 name: title,
                 area: (place["address"] as? String) ?? (place["complete_address"] as? String) ?? "",
                 category: types.joined(separator: " "),
                 dataId: (place["data_id"] as? String) ?? "",
                 rating: ratingValue,
-                intro: (place["description"] as? String) ?? ""
+                intro: (place["description"] as? String) ?? "",
+                coords: hitCoords
             )
         } catch {
             return nil
@@ -526,7 +539,7 @@ enum MapsResolve {
     }
 
     nonisolated private static func empty() -> [String: Any] {
-        ["url": "", "name": "", "area": "", "category": "", "dataId": "", "source": "",
+        ["url": "", "name": "", "area": "", "category": "", "dataId": "", "source": "", "coords": "",
          "rating": 0, "intro": "", "reviews": [] as [Any]]
     }
 
@@ -811,6 +824,7 @@ enum MapsResolve {
         var name = ""
         var area = ""
         var category = ""
+        var coords = ""
     }
 
     nonisolated private static func nominatim(name: String, coords: String, language: String) async -> Geo? {
@@ -830,9 +844,14 @@ enum MapsResolve {
             components.queryItems = items
             if let hit = await nominatimJSON(components.url) {
                 if let list = hit as? [[String: Any]], let first = list.first {
+                    var hitCoords = coords
+                    if let lat = first["lat"] as? String, let lon = first["lon"] as? String {
+                        hitCoords = "\(lat),\(lon)"
+                    }
                     return Geo(name: first["name"] as? String ?? name,
                                area: first["display_name"] as? String ?? "",
-                               category: (first["type"] as? String) ?? (first["class"] as? String) ?? "")
+                               category: (first["type"] as? String) ?? (first["class"] as? String) ?? "",
+                               coords: hitCoords)
                 }
             }
         }
@@ -848,7 +867,8 @@ enum MapsResolve {
         guard let dict = await nominatimJSON(components.url) as? [String: Any] else { return nil }
         return Geo(name: dict["name"] as? String ?? "",
                    area: dict["display_name"] as? String ?? "",
-                   category: (dict["type"] as? String) ?? (dict["class"] as? String) ?? "")
+                   category: (dict["type"] as? String) ?? (dict["class"] as? String) ?? "",
+                   coords: coords)
     }
 
     nonisolated private static func nominatimJSON(_ url: URL?) async -> Any? {
