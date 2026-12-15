@@ -1065,6 +1065,11 @@ const words={
   "Drag to spin · pinch to zoom",
   "Arraste para girar · belisque para zoom",
   "Arrastra para girar · pellizca para zoom"
+ ],
+ "叠在一起的 {n} 处": [
+  "{n} places here",
+  "{n} locais aqui",
+  "{n} lugares aquí"
  ]
 }
 const tr=(s,vars={})=>(lang==='zh'?s:words[s]?.[({en:0,pt:1,es:2})[lang]??0]||s).replace(/\{(\w+)\}/g,(m,k)=>vars[k]??m)
@@ -1158,26 +1163,40 @@ function focusGlobe(points){
   const v=latLngToVec(p.lat,p.lng)
   spread=Math.max(spread,1-(v.x*avg.x+v.y*avg.y+v.z*avg.z))
  }
- globeState.zoom=Math.max(1,Math.min(2.35,1.15+(points.length===1?0.55:spread*2.2)))
+ globeState.zoom=Math.max(1.05,Math.min(2.6,1.2+(points.length===1?0.7:Math.max(0.55,spread*3.4))))
 }
 function hideGlobeTip(){$('mapTip').hidden=true;$('mapTip').replaceChildren()}
-function showGlobeTip(point,sx,sy){
+function openPlaceFromGlobe(point){
+ hideGlobeTip()
+ setView('list')
+ const card=[...$('list').children].find(el=>el.querySelector('.front strong')?.textContent===point.x.name)
+ card?.querySelector('.front')?.click()
+}
+function showGlobeTip(points,sx,sy){
+ const list=[].concat(points||[]).filter(Boolean)
+ if(!list.length)return
  const tip=$('mapTip')
  tip.replaceChildren()
- tip.append(node('strong',point.x.name))
- if(point.x.area)tip.append(node('span',point.x.area))
- const open=node('button',tr('打开详情'))
- open.type='button'
- open.onclick=()=>{
-  hideGlobeTip()
-  setView('list')
-  const card=[...$('list').children].find(el=>el.querySelector('.front strong')?.textContent===point.x.name)
-  card?.querySelector('.front')?.click()
+ if(list.length===1){
+  const point=list[0]
+  tip.append(node('strong',point.x.name))
+  if(point.x.area)tip.append(node('span',point.x.area))
+  const open=node('button',tr('打开详情'))
+  open.type='button'
+  open.onclick=()=>openPlaceFromGlobe(point)
+  tip.append(open)
+ }else{
+  tip.append(node('strong',tr('叠在一起的 {n} 处',{n:list.length})))
+  for(const point of list){
+   const open=node('button',point.x.name+(point.x.area?' · '+point.x.area:''))
+   open.type='button'
+   open.onclick=()=>openPlaceFromGlobe(point)
+   tip.append(open)
+  }
  }
- tip.append(open)
  const box=$('map').getBoundingClientRect()
- const left=Math.max(8,Math.min(box.width-168,sx+14))
- const top=Math.max(8,Math.min(box.height-110,sy-24))
+ const left=Math.max(8,Math.min(box.width-188,sx+14))
+ const top=Math.max(8,Math.min(box.height-Math.min(180,40+list.length*42),sy-24))
  tip.style.left=left+'px'
  tip.style.top=top+'px'
  tip.hidden=false
@@ -1252,12 +1271,12 @@ function drawGlobeFrame(){
   ctx.stroke()
  }
  // Heat blobs + pins (front hemisphere only, back faintly)
- const hits=[]
  const dens=new Map()
  for(const point of globeState.points){
   const key=point.lat.toFixed(1)+','+point.lng.toFixed(1)
   dens.set(key,(dens.get(key)||0)+1)
  }
+ const projected=[]
  for(const point of globeState.points){
   const rotated=rotateVec(latLngToVec(point.lat,point.lng),globeState.rotX,globeState.rotY)
   const p=projectGlobe(rotated,cx,cy,radius)
@@ -1272,14 +1291,25 @@ function drawGlobeFrame(){
    ctx.fillStyle=heat
    ctx.beginPath();ctx.arc(p.x,p.y,bloom*1.8,0,Math.PI*2);ctx.fill()
   }
-  if(p.front){
-   const tint=categories[point.x.cat]?.[2]||'#a94331'
-   ctx.beginPath();ctx.arc(p.x,p.y,4.2,0,Math.PI*2)
-   ctx.fillStyle=tint;ctx.fill()
-   ctx.strokeStyle='#fffaf0';ctx.lineWidth=1.4;ctx.stroke()
-   hits.push({point,x:p.x,y:p.y,r:14})
-  }
+  if(p.front)projected.push({point,x:p.x,y:p.y,weight})
  }
+ // Fan stacked city pins slightly so clusters stay tappable
+ const hits=[]
+ projected.forEach((item,i)=>{
+  const twins=projected.filter(o=>Math.hypot(o.x-item.x,o.y-item.y)<10)
+  let drawX=item.x,drawY=item.y
+  if(twins.length>1){
+   const rank=twins.indexOf(item)
+   const ang=-Math.PI/2+rank*(Math.PI*2/twins.length)
+   drawX+=Math.cos(ang)*Math.min(16,6+twins.length*3)
+   drawY+=Math.sin(ang)*Math.min(16,6+twins.length*3)
+  }
+  const tint=categories[item.point.x.cat]?.[2]||'#a94331'
+  ctx.beginPath();ctx.arc(drawX,drawY,4.2,0,Math.PI*2)
+  ctx.fillStyle=tint;ctx.fill()
+  ctx.strokeStyle='#fffaf0';ctx.lineWidth=1.4;ctx.stroke()
+  hits.push({point:item.point,x:drawX,y:drawY,r:16,cluster:twins.map(t=>t.point)})
+ })
  globeState.hit=hits
  // Specular rim + atmosphere for slight 3D
  const rim=ctx.createRadialGradient(cx-radius*0.45,cy-radius*0.5,radius*0.05,cx,cy,radius)
@@ -1341,8 +1371,15 @@ function bindGlobeOnce(){
   globeState.spin=true
   if(wasDrag.moved)return
   const local=pointFromEvent(e)
-  const hit=globeState.hit.find(h=>Math.hypot(h.x-local.x,h.y-local.y)<=h.r)
-  if(hit)showGlobeTip(hit.point,hit.x,hit.y)
+  const nearby=globeState.hit.filter(h=>Math.hypot(h.x-local.x,h.y-local.y)<=h.r)
+  if(!nearby.length)return
+  const clustered=[]
+  for(const hit of nearby){
+   for(const point of hit.cluster||[hit.point]){
+    if(!clustered.includes(point))clustered.push(point)
+   }
+  }
+  showGlobeTip(clustered,nearby[0].x,nearby[0].y)
  })
  canvas.addEventListener('pointercancel',()=>{globeState.drag=null;globeState.spin=true})
  canvas.addEventListener('wheel',e=>{
