@@ -168,37 +168,44 @@ enum MapsResolve {
         return URLSession(configuration: config)
     }()
 
-    nonisolated static func lookup(text: String, url: String, language: String) async -> [String: String] {
+    nonisolated static func lookup(text: String, url: String, language: String) async -> [String: Any] {
         let seed = [url, text].first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? ""
         guard let token = firstURL(in: seed) else {
             return empty()
         }
         let expanded = await expand(token)
-        let details = details(from: expanded)
-        var name = details.name
+        let details = details(from: expanded.url)
+        var name = details.name.isEmpty ? expanded.name : details.name
         var area = ""
         var category = ""
+        var dataId = details.dataId.isEmpty ? expanded.dataId : details.dataId
+        let coords = details.coords.isEmpty ? expanded.coords : details.coords
         var source = name.isEmpty ? "" : "url"
         if name.isEmpty || area.isEmpty {
-            if let geo = await nominatim(name: name, coords: details.coords, language: language) {
+            if let geo = await nominatim(name: name, coords: coords, language: language) {
                 if name.isEmpty { name = geo.name }
                 if area.isEmpty { area = geo.area }
                 if category.isEmpty { category = geo.category }
                 if source.isEmpty { source = "nominatim" }
             }
         }
+        let finalURL = details.url.isEmpty ? expanded.url : details.url
         return [
-            "url": details.url.isEmpty ? expanded : details.url,
+            "url": finalURL,
             "name": name,
             "area": area,
             "category": category,
-            "dataId": details.dataId,
-            "source": source.isEmpty ? (details.url.isEmpty ? "" : "url") : source
+            "dataId": dataId,
+            "source": source.isEmpty ? (finalURL.isEmpty ? "" : "url") : source,
+            "rating": 0,
+            "intro": "",
+            "reviews": [] as [Any]
         ]
     }
 
-    nonisolated private static func empty() -> [String: String] {
-        ["url": "", "name": "", "area": "", "category": "", "dataId": "", "source": ""]
+    nonisolated private static func empty() -> [String: Any] {
+        ["url": "", "name": "", "area": "", "category": "", "dataId": "", "source": "",
+         "rating": 0, "intro": "", "reviews": [] as [Any]]
     }
 
     nonisolated private static func firstURL(in raw: String) -> String? {
@@ -220,17 +227,79 @@ enum MapsResolve {
         return h == "maps.app.goo.gl" || (h == "goo.gl" && url.path.hasPrefix("/maps/"))
     }
 
-    nonisolated private static func expand(_ raw: String) async -> String {
-        guard let start = URL(string: raw), isMapsHost(start.host ?? "", path: start.path) else { return raw }
-        if !isShort(start) { return raw }
+    private struct Expanded {
+        var url = ""
+        var name = ""
+        var dataId = ""
+        var coords = ""
+    }
+
+    nonisolated private static func scrubTitle(_ raw: String) -> String {
+        var value = raw
+        if let regex = try? NSRegularExpression(pattern: #"\s*[-–—|·•]\s*Google Maps\s*$"#, options: .caseInsensitive) {
+            value = regex.stringByReplacingMatches(in: value, range: NSRange(value.startIndex..., in: value), withTemplate: "")
+        }
+        return value.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    nonisolated private static func firstCapture(_ pattern: String, in html: String) -> String {
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
+              let match = regex.firstMatch(in: html, range: NSRange(html.startIndex..., in: html)),
+              match.numberOfRanges > 1,
+              let range = Range(match.range(at: 1), in: html) else { return "" }
+        return String(html[range])
+    }
+
+    nonisolated private static func hints(from html: String) -> Expanded {
+        var result = Expanded()
+        let og = firstCapture(#"property=["']og:title["'][^>]*content=["']([^"']+)["']"#, in: html)
+        let ogAlt = og.isEmpty ? firstCapture(#"content=["']([^"']+)["'][^>]*property=["']og:title["']"#, in: html) : og
+        let title = ogAlt.isEmpty ? firstCapture(#"<title[^>]*>([^<]+)</title>"#, in: html) : ogAlt
+        result.name = scrubTitle(title)
+        if let id = html.range(of: #"0x[0-9a-f]+(?::|%3a)0x[0-9a-f]+"#, options: [.regularExpression, .caseInsensitive]) {
+            result.dataId = String(html[id]).replacingOccurrences(of: "%3A", with: ":", options: .caseInsensitive)
+        }
+        if let match = html.range(of: #"@(-?\d+\.\d+),(-?\d+\.\d+)"#, options: .regularExpression) {
+            let parts = String(html[match]).dropFirst().split(separator: ",")
+            if parts.count >= 2 { result.coords = "\(parts[0]),\(parts[1])" }
+        }
+        let refresh = firstCapture(#"url=([^"'>\s]+)"#, in: html)
+        if !refresh.isEmpty {
+            result.url = refresh.removingPercentEncoding ?? refresh
+        }
+        return result
+    }
+
+    nonisolated private static func expand(_ raw: String) async -> Expanded {
+        guard let start = URL(string: raw), isMapsHost(start.host ?? "", path: start.path) else {
+            return Expanded(url: raw)
+        }
+        if !isShort(start) {
+            let details = details(from: raw)
+            return Expanded(url: raw, name: details.name, dataId: details.dataId, coords: details.coords)
+        }
         do {
             var request = URLRequest(url: start)
             request.httpMethod = "GET"
-            let (_, response) = try await session.data(for: request)
-            guard let final = response.url else { return raw }
-            if isMapsHost(final.host ?? "", path: final.path) { return final.absoluteString }
+            let (data, response) = try await session.data(for: request)
+            var final = response.url?.absoluteString ?? raw
+            let html = String(data: data.prefix(180_000), encoding: .utf8) ?? ""
+            let page = hints(from: html)
+            if !page.url.isEmpty, let next = URL(string: page.url), isMapsHost(next.host ?? "", path: next.path) {
+                final = next.absoluteString
+            }
+            if let done = URL(string: final), isMapsHost(done.host ?? "", path: done.path) {
+                let details = details(from: final)
+                return Expanded(
+                    url: final,
+                    name: details.name.isEmpty ? page.name : details.name,
+                    dataId: details.dataId.isEmpty ? page.dataId : details.dataId,
+                    coords: details.coords.isEmpty ? page.coords : details.coords
+                )
+            }
+            return Expanded(url: raw, name: page.name, dataId: page.dataId, coords: page.coords)
         } catch {}
-        return raw
+        return Expanded(url: raw)
     }
 
     private struct Details {
@@ -276,39 +345,51 @@ enum MapsResolve {
     }
 
     nonisolated private static func nominatim(name: String, coords: String, language: String) async -> Geo? {
-        var components = URLComponents(string: "https://nominatim.openstreetmap.org/reverse")!
-        var items: [URLQueryItem] = [URLQueryItem(name: "format", value: "json"),
-                                     URLQueryItem(name: "accept-language", value: language)]
-        if coords.range(of: #"^-?\d+\.\d+,-?\d+\.\d+$"#, options: .regularExpression) != nil {
-            let parts = coords.split(separator: ",")
-            items.append(URLQueryItem(name: "lat", value: String(parts[0])))
-            items.append(URLQueryItem(name: "lon", value: String(parts[1])))
-        } else if !name.isEmpty {
-            components = URLComponents(string: "https://nominatim.openstreetmap.org/search")!
-            items = [URLQueryItem(name: "q", value: name),
-                     URLQueryItem(name: "format", value: "json"),
-                     URLQueryItem(name: "limit", value: "1"),
-                     URLQueryItem(name: "accept-language", value: language)]
-        } else {
-            return nil
+        if !name.isEmpty {
+            var components = URLComponents(string: "https://nominatim.openstreetmap.org/search")!
+            var items = [URLQueryItem(name: "q", value: name),
+                         URLQueryItem(name: "format", value: "json"),
+                         URLQueryItem(name: "limit", value: "1"),
+                         URLQueryItem(name: "accept-language", value: language)]
+            if coords.range(of: #"^-?\d+\.\d+,-?\d+\.\d+$"#, options: .regularExpression) != nil {
+                let parts = coords.split(separator: ",")
+                if let lat = Double(parts[0]), let lon = Double(parts[1]) {
+                    items.append(URLQueryItem(name: "viewbox", value: "\(lon-0.02),\(lat+0.02),\(lon+0.02),\(lat-0.02)"))
+                    items.append(URLQueryItem(name: "bounded", value: "0"))
+                }
+            }
+            components.queryItems = items
+            if let hit = await nominatimJSON(components.url) {
+                if let list = hit as? [[String: Any]], let first = list.first {
+                    return Geo(name: first["name"] as? String ?? name,
+                               area: first["display_name"] as? String ?? "",
+                               category: (first["type"] as? String) ?? (first["class"] as? String) ?? "")
+                }
+            }
         }
-        components.queryItems = items
-        guard let url = components.url else { return nil }
+        guard coords.range(of: #"^-?\d+\.\d+,-?\d+\.\d+$"#, options: .regularExpression) != nil else { return nil }
+        let parts = coords.split(separator: ",")
+        var components = URLComponents(string: "https://nominatim.openstreetmap.org/reverse")!
+        components.queryItems = [
+            URLQueryItem(name: "format", value: "json"),
+            URLQueryItem(name: "accept-language", value: language),
+            URLQueryItem(name: "lat", value: String(parts[0])),
+            URLQueryItem(name: "lon", value: String(parts[1]))
+        ]
+        guard let dict = await nominatimJSON(components.url) as? [String: Any] else { return nil }
+        return Geo(name: dict["name"] as? String ?? "",
+                   area: dict["display_name"] as? String ?? "",
+                   category: (dict["type"] as? String) ?? (dict["class"] as? String) ?? "")
+    }
+
+    nonisolated private static func nominatimJSON(_ url: URL?) async -> Any? {
+        guard let url else { return nil }
         do {
             let (data, response) = try await session.data(for: URLRequest(url: url))
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
-            let json = try JSONSerialization.jsonObject(with: data)
-            if let dict = json as? [String: Any] {
-                return Geo(name: dict["name"] as? String ?? "",
-                           area: dict["display_name"] as? String ?? "",
-                           category: (dict["type"] as? String) ?? (dict["class"] as? String) ?? "")
-            }
-            if let list = json as? [[String: Any]], let hit = list.first {
-                return Geo(name: hit["name"] as? String ?? name,
-                           area: hit["display_name"] as? String ?? "",
-                           category: (hit["type"] as? String) ?? (hit["class"] as? String) ?? "")
-            }
-        } catch {}
-        return nil
+            return try JSONSerialization.jsonObject(with: data)
+        } catch {
+            return nil
+        }
     }
 }

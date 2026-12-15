@@ -6,13 +6,13 @@
 
 下载并解压仓库，用 Chrome 打开 web/index.html。可以先点「试试 3 个示例地点」，或点「＋ 收藏地点」粘贴地图分享文字。点卡片翻面查看位置、分类、到访状态和收藏理由。背面可以编辑地点、打开地图，点「翻回」返回正面。支持系统减少动态效果设置。再次点选中的分类即可取消筛选。
 
-分类、状态、街区、收藏理由都可以编辑。分类数量随搜索和状态筛选更新。分类根据名称关键词推断，可手动改。纯短链接不会联网展开，请补上名称。仅对相同链接提示重复。
+分类、状态、街区、收藏理由都可以编辑。分类数量随搜索和状态筛选更新。分类根据名称关键词推断，可手动改。从 Google Maps 分享（或粘贴短链接）时，应用会展开链接并自动补全店名、地址与分类后直接收藏，默认「想去」；成功时不再打开手工表单。仅对相同链接提示重复。
 
 ## 地点介绍与口碑
 
 翻面可阅读三张里斯本示例卡的中文摘记，标注日期和出处，内容为手工整理的快照。自建地点不套用示例评价。网页、iOS 和 Android 打开卡片时不联网，点击「查找百科介绍」才会向 Wikipedia 查询名称与位置。也可以点链接在 Google 搜索近一个月的评价网页。搜索可能出现同名分店，网页时间不等于评论时间。
 
-需要在卡内显示在线评价搜索摘要时，在本机的环境变量中配置 BRAVE_SEARCH_API_KEY，然后用 Node 22 运行 `node server.mjs` 并访问 http://127.0.0.1:8413/ 。仅该本地服务提供完整搜索，每次点击会向 Brave Search 请求介绍和近 31 天的评价相关网页，可能消耗额度。没有配置时使用基础版。密钥只放在服务端，切勿写进客户端或提交到仓库。查询不包含私人备注，不在本机保存返回的搜索摘要。各浏览器来源的收藏独立。
+分享/粘贴地图链接时，原生端与 `node server.mjs` 会用 OpenStreetMap Nominatim（无需密钥）补全名称与地址；网页端还会尝试 Wikipedia 简介。若要在收藏时写入 Google Maps 最新评价与评分，只需在运行本地服务的环境配置 **SERPAPI_KEY**（这是评价能力唯一必需的密钥）。可选再配置 `BRAVE_SEARCH_API_KEY` 作为网页简介兜底。用 Node 22 运行 `node server.mjs` 并访问 http://127.0.0.1:8413/ 。密钥只放在服务端，切勿写进客户端或提交到仓库。查询不包含私人备注。各浏览器来源的收藏独立。
 
 ## 导入 Google Maps 收藏
 
@@ -27,8 +27,8 @@
 
 这是源码首版，iOS 已通过未签名编译，Android 尚未编译，双方均未真机验证。网页单独打开时支持粘贴，安装原生版本后才有系统分享入口。
 
-- Android 用 JDK 17、Android SDK 35 和 Gradle 8.11.1，在 android 目录运行 `gradle :app:assembleDebug`，安装 app/build/outputs/apk/debug/app-debug.apk。Google Maps 选择地点 → 分享 → 口袋好去处 → 确认并保存。
-- iPhone 用 Xcode 打开 ios 目录的  PocketPlaces.xcodeproj。为两个 target 配置签名团队和同一个 App Group。按自己的开发者账号修改工程设置 中的 Bundle ID，以及 Places.entitlements 和两个 Swift 文件中的 group.com.comexcyc.pocketplaces。project.yml 供 XcodeGen 重新生成工程时使用，如使用请同步配置。安装主应用后，从地图分享至口袋好去处，再打开主应用确认待收地点。关闭表单会丢弃该条待收内容。
+- Android 用 JDK 17、Android SDK 35 和 Gradle 8.11.1，在 android 目录运行 `gradle :app:assembleDebug`，安装 app/build/outputs/apk/debug/app-debug.apk。Google Maps 选择地点 → 分享 → 口袋好去处 → 打开应用后应直接出现已收藏卡片（需联网展开短链 / Nominatim）。
+- iPhone 用 Xcode 打开 ios 目录的  PocketPlaces.xcodeproj。为两个 target 配置签名团队和同一个 App Group。按自己的开发者账号修改工程设置 中的 Bundle ID，以及 Places.entitlements 和两个 Swift 文件中的 group.com.comexcyc.pocketplaces。project.yml 供 XcodeGen 重新生成工程时使用，如使用请同步配置。安装主应用后，从地图分享至口袋好去处，再打开主应用；成功解析时直接入库，无需填表。仅在完全无法解析店名时才会打开表单。
 - 两端共享 web/index.html。收藏存于各自的本地 WebView，网页预览与手机端之间没有同步。清理应用数据或卸载可能丢失收藏。点击地图会将链接或搜索词交给地图应用或浏览器。
 
 ## 验证
