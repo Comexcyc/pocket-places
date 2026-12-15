@@ -36,6 +36,9 @@ final class PlaceResolver {
                 && !isConsentTitle(expanded.optString("name"))) {
                 out.put("name", expanded.optString("name"));
             }
+            if (out.optString("area").isEmpty() && !expanded.optString("area").isEmpty()) {
+                out.put("area", expanded.optString("area"));
+            }
             if (out.optString("dataId").isEmpty() && !expanded.optString("dataId").isEmpty()) {
                 out.put("dataId", expanded.optString("dataId"));
             }
@@ -43,11 +46,25 @@ final class PlaceResolver {
                 out.put("coords", expanded.optString("coords"));
             }
             String name = out.optString("name", "");
+            String area = out.optString("area", "");
             if (isConsentTitle(name)) {
                 name = "";
                 out.put("name", "");
             }
-            String area = out.optString("area", "");
+            if (looksLikeMapsSlug(name) || (!name.isEmpty() && area.isEmpty())) {
+                JSONObject split = splitMapsPlaceLabel(name);
+                name = split.optString("name", name);
+                if (area.isEmpty()) area = split.optString("area", "");
+                out.put("name", name);
+                out.put("area", area);
+            }
+            name = decodeMapsLabel(name);
+            if (isConsentTitle(name)) {
+                name = "";
+                out.put("name", "");
+            } else {
+                out.put("name", name);
+            }
             String coords = out.optString("coords", "");
             String lang = (language == null || language.isBlank()) ? "en" : language.split("-")[0];
             String serpKey = BuildConfig.SERPAPI_KEY == null ? "" : BuildConfig.SERPAPI_KEY.trim();
@@ -57,13 +74,16 @@ final class PlaceResolver {
             if (!serpKey.isEmpty() && !serpKey.contains("paste-your")) {
                 JSONObject hit = serpMaps(query, lang, serpKey, coords);
                 if (hit != null) {
-                    if (name.isEmpty() || isConsentTitle(name)) {
+                    if (name.isEmpty() || isConsentTitle(name) || looksLikeMapsSlug(name)) {
                         name = hit.optString("name", "");
                         out.put("name", name);
                     }
-                    if (area.isEmpty()) {
-                        area = hit.optString("area", "");
-                        out.put("area", area);
+                    if (area.isEmpty() || looksLikeMapsSlug(area)) {
+                        String hitArea = hit.optString("area", "");
+                        if (!hitArea.isEmpty()) {
+                            area = hitArea;
+                            out.put("area", area);
+                        }
                     }
                     if (out.optString("category").isEmpty()) out.put("category", hit.optString("category", ""));
                     if (out.optString("dataId").isEmpty()) out.put("dataId", hit.optString("dataId", ""));
@@ -219,6 +239,62 @@ final class PlaceResolver {
         return host != null && host.toLowerCase(Locale.ROOT).startsWith("consent.");
     }
 
+    private static String decodeMapsLabel(String raw) {
+        if (raw == null || raw.isEmpty()) return "";
+        String text = raw.replace('+', ' ');
+        try {
+            text = URLDecoder.decode(text, StandardCharsets.UTF_8);
+        } catch (Exception ignored) {}
+        return text.replaceAll("\\s+", " ").trim();
+    }
+
+    private static boolean looksLikeMapsSlug(String raw) {
+        if (raw == null || raw.isEmpty()) return false;
+        if (raw.indexOf('+') >= 0) return true;
+        if (raw.length() > 48 && raw.indexOf(',') >= 0) return true;
+        return raw.matches("(?is).*,\\s*(?:R\\.|Rua|Av\\.?|Avenida|Street|St\\.|Rd\\.|Road|Calle|Travessa|Largo|Praça|Plaza|\\d{4}-\\d{3}|\\d{5}).*");
+    }
+
+    private static JSONObject splitMapsPlaceLabel(String raw) throws Exception {
+        String clipped = decodeMapsLabel(raw);
+        int at = clipped.indexOf('@');
+        if (at >= 0) clipped = clipped.substring(0, at).trim();
+        JSONObject out = new JSONObject().put("name", clipped).put("area", "");
+        if (clipped.isEmpty() || clipped.indexOf(',') < 0) return out;
+        String[] parts = clipped.split("\\s*,\\s*");
+        if (parts.length < 2) return out;
+        Pattern addressy = Pattern.compile("^(?:R\\.|Rua|Av\\.?|Avenida|Street|St\\.|Rd\\.|Road|Calle|Travessa|Largo|Praça|Plaza|Alameda|Str\\.|C\\.|Camino|Via|\\d)", Pattern.CASE_INSENSITIVE);
+        Pattern postal = Pattern.compile("\\b\\d{4}-\\d{3}\\b|\\b\\d{5}(?:-\\d{4})?\\b");
+        int cut = -1;
+        for (int i = 1; i < parts.length; i++) {
+            if (addressy.matcher(parts[i]).find() || postal.matcher(parts[i]).find()) {
+                cut = i;
+                break;
+            }
+        }
+        if (cut < 0) {
+            Pattern geo = Pattern.compile("^(?:Lisboa|Porto|Portugal|Spain|France|Germany|Italy|Brazil|China|Japan|USA|UK|United Kingdom|London|Paris|Berlin|Madrid|Barcelona|New York|Tokyo|Beijing|Shanghai|Hong Kong|Macau|Singapore)", Pattern.CASE_INSENSITIVE);
+            for (int i = 1; i < parts.length; i++) {
+                if (geo.matcher(parts[i]).find()) {
+                    cut = i;
+                    break;
+                }
+            }
+        }
+        if (cut < 0) return out;
+        if (cut <= 0) cut = 1;
+        StringBuilder name = new StringBuilder();
+        StringBuilder area = new StringBuilder();
+        for (int i = 0; i < parts.length; i++) {
+            StringBuilder dest = i < cut ? name : area;
+            if (dest.length() > 0) dest.append(", ");
+            dest.append(parts[i]);
+        }
+        out.put("name", name.length() == 0 ? clipped : name.toString());
+        out.put("area", area.toString());
+        return out;
+    }
+
     private static boolean isConsentTitle(String raw) {
         if (raw == null || raw.isBlank()) return false;
         String n = java.text.Normalizer.normalize(raw, java.text.Normalizer.Form.NFD)
@@ -303,7 +379,7 @@ final class PlaceResolver {
     }
 
     private static JSONObject expand(String raw) throws Exception {
-        JSONObject out = new JSONObject().put("url", raw).put("name", "").put("dataId", "").put("coords", "");
+        JSONObject out = new JSONObject().put("url", raw).put("name", "").put("area", "").put("dataId", "").put("coords", "");
         String current = raw;
         URI start = URI.create(current);
         if (isConsentHost(start.getHost())) {
@@ -319,6 +395,7 @@ final class PlaceResolver {
             return new JSONObject()
                 .put("url", current)
                 .put("name", details.optString("name"))
+                .put("area", details.optString("area"))
                 .put("dataId", details.optString("dataId"))
                 .put("coords", details.optString("coords"));
         }
@@ -421,10 +498,15 @@ final class PlaceResolver {
         JSONObject hints = hintsFromHtml(html);
         String name = details.optString("name").isEmpty() ? hints.optString("name") : details.optString("name");
         if (isConsentTitle(name)) name = "";
+        JSONObject split = splitMapsPlaceLabel(name);
+        name = split.optString("name", name);
+        String area = details.optString("area");
+        if (area.isEmpty()) area = split.optString("area", "");
         out.put("url", details.optString("url").isEmpty()
             ? (mapsHostOk(URI.create(finalStr).getHost(), URI.create(finalStr).getPath()) ? finalStr : "")
             : details.optString("url"));
         out.put("name", name);
+        out.put("area", area);
         out.put("dataId", details.optString("dataId").isEmpty() ? hints.optString("dataId") : details.optString("dataId"));
         out.put("coords", details.optString("coords").isEmpty() ? hints.optString("coords") : details.optString("coords"));
         return out;
@@ -436,26 +518,26 @@ final class PlaceResolver {
         out.put("url", raw);
         String path = u.getPath() == null ? "" : u.getPath();
         Matcher place = PLACE_PATH.matcher(path);
-        String name = "";
+        String label = "";
         if (place.find()) {
-            name = URLDecoder.decode(place.group(1).replace('+', ' '), StandardCharsets.UTF_8);
-            if (name.matches("^(@|[-+]?\\d+\\.\\d+,|place_id:).*")) name = "";
-            int at = name.indexOf('@');
-            if (at >= 0) name = name.substring(0, at);
-            name = name.trim();
+            label = decodeMapsLabel(place.group(1));
+            if (label.matches("^(@|[-+]?\\d+\\.\\d+,|place_id:).*")) label = "";
         }
-        if (name.isEmpty() && u.getQuery() != null) {
+        if (label.isEmpty() && u.getQuery() != null) {
             for (String part : u.getQuery().split("&")) {
                 int eq = part.indexOf('=');
                 if (eq < 0) continue;
                 String key = part.substring(0, eq);
                 if ("query".equals(key) || "q".equals(key)) {
-                    name = URLDecoder.decode(part.substring(eq + 1), StandardCharsets.UTF_8);
+                    label = decodeMapsLabel(part.substring(eq + 1));
                     break;
                 }
             }
         }
+        JSONObject split = splitMapsPlaceLabel(label);
+        String name = split.optString("name", "");
         out.put("name", name);
+        if (out.optString("area").isEmpty()) out.put("area", split.optString("area", ""));
         if (!name.isEmpty()) out.put("source", "url");
         Matcher id = DATA_ID.matcher(raw);
         if (id.find()) out.put("dataId", id.group().replaceAll("(?i)%3a", ":"));

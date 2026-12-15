@@ -176,8 +176,15 @@ enum MapsResolve {
         let expanded = await expand(token)
         let details = details(from: expanded.url)
         var name = details.name.isEmpty ? expanded.name : details.name
+        var area = details.area.isEmpty ? expanded.area : details.area
         if isConsentTitle(name) { name = "" }
-        var area = ""
+        if looksLikeMapsSlug(name) || (!name.isEmpty && area.isEmpty) {
+            let split = splitMapsPlaceLabel(name)
+            name = split.name
+            if area.isEmpty { area = split.area }
+        }
+        name = decodeMapsLabel(name)
+        if isConsentTitle(name) { name = "" }
         var category = ""
         var dataId = details.dataId.isEmpty ? expanded.dataId : details.dataId
         let coords = details.coords.isEmpty ? expanded.coords : details.coords
@@ -190,8 +197,9 @@ enum MapsResolve {
         let query = name.isEmpty ? (expanded.url.isEmpty ? token : expanded.url) : name
         if !serpKey.isEmpty {
             if let hit = await serpMaps(query: query, language: lang, key: serpKey, coords: coords) {
-                if name.isEmpty || isConsentTitle(name) { name = hit.name }
-                if area.isEmpty { area = hit.area }
+                if name.isEmpty || isConsentTitle(name) || looksLikeMapsSlug(name) { name = hit.name }
+                if area.isEmpty || looksLikeMapsSlug(area) { area = hit.area.isEmpty ? area : hit.area }
+                else if area.isEmpty { area = hit.area }
                 if category.isEmpty { category = hit.category }
                 if dataId.isEmpty { dataId = hit.dataId }
                 if rating == 0 { rating = hit.rating }
@@ -350,11 +358,52 @@ enum MapsResolve {
     private struct Expanded {
         var url = ""
         var name = ""
+        var area = ""
         var dataId = ""
         var coords = ""
     }
 
     private static let consentCookie = "CONSENT=YES+; SOCS=CAESHAgBEhIaAB"
+
+    nonisolated private static func decodeMapsLabel(_ raw: String) -> String {
+        var text = raw.replacingOccurrences(of: "+", with: " ")
+        text = text.removingPercentEncoding ?? text
+        return text.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    nonisolated private static func looksLikeMapsSlug(_ raw: String) -> Bool {
+        if raw.isEmpty { return false }
+        if raw.contains("+") { return true }
+        if raw.count > 48 && raw.contains(",") { return true }
+        return raw.range(of: #",\s*(?:R\.|Rua|Av\.?|Avenida|Street|St\.|Rd\.|Road|Calle|Travessa|Largo|Praça|Plaza|\d{4}-\d{3}|\d{5})"#, options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
+    nonisolated private static func splitMapsPlaceLabel(_ raw: String) -> (name: String, area: String) {
+        let clipped = decodeMapsLabel(raw).split(separator: "@", maxSplits: 1).first.map(String.init)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if clipped.isEmpty { return ("", "") }
+        if !clipped.contains(",") { return (clipped, "") }
+        let parts = clipped.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        guard parts.count >= 2 else { return (clipped, "") }
+        let addressy = #"^(?:R\.|Rua|Av\.?|Avenida|Street|St\.|Rd\.|Road|Calle|Travessa|Largo|Praça|Plaza|Alameda|Str\.|C\.|Camino|Via|\d)"#
+        let postal = #"\b\d{4}-\d{3}\b|\b\d{5}(?:-\d{4})?\b"#
+        var cut = parts.enumerated().first { index, part in
+            index > 0 && (part.range(of: addressy, options: [.regularExpression, .caseInsensitive]) != nil
+                || part.range(of: postal, options: .regularExpression) != nil)
+        }?.offset ?? -1
+        if cut < 0 {
+            let geo = #"^(?:Lisboa|Porto|Portugal|Spain|France|Germany|Italy|Brazil|China|Japan|USA|UK|United Kingdom|London|Paris|Berlin|Madrid|Barcelona|New York|Tokyo|Beijing|Shanghai|Hong Kong|Macau|Singapore)"#
+            cut = parts.enumerated().first { index, part in
+                index > 0 && part.range(of: geo, options: [.regularExpression, .caseInsensitive]) != nil
+            }?.offset ?? -1
+            if cut < 0 { return (clipped, "") }
+        }
+        if cut <= 0 { cut = 1 }
+        let name = parts.prefix(cut).joined(separator: ", ")
+        let area = parts.suffix(from: cut).joined(separator: ", ")
+        return (name.isEmpty ? clipped : name, area)
+    }
 
     nonisolated private static func isConsentHost(_ host: String?) -> Bool {
         (host ?? "").lowercased().hasPrefix("consent.")
@@ -455,7 +504,7 @@ enum MapsResolve {
         }
         if !isShort(current) && isMapsHost(current.host ?? "", path: current.path) {
             let details = details(from: currentRaw)
-            return Expanded(url: currentRaw, name: details.name, dataId: details.dataId, coords: details.coords)
+            return Expanded(url: currentRaw, name: details.name, area: details.area, dataId: details.dataId, coords: details.coords)
         }
         var html = ""
         var final = currentRaw
@@ -511,20 +560,24 @@ enum MapsResolve {
             let page = hints(from: html)
             var name = details.name.isEmpty ? page.name : details.name
             if isConsentTitle(name) { name = "" }
+            let split = splitMapsPlaceLabel(name)
             return Expanded(
                 url: final,
-                name: name,
+                name: split.name,
+                area: details.area.isEmpty ? split.area : details.area,
                 dataId: details.dataId.isEmpty ? page.dataId : details.dataId,
                 coords: details.coords.isEmpty ? page.coords : details.coords
             )
         }
         let page = hints(from: html)
-        return Expanded(url: raw, name: isConsentTitle(page.name) ? "" : page.name, dataId: page.dataId, coords: page.coords)
+        let split = splitMapsPlaceLabel(isConsentTitle(page.name) ? "" : page.name)
+        return Expanded(url: raw, name: split.name, area: split.area, dataId: page.dataId, coords: page.coords)
     }
 
     private struct Details {
         var url = ""
         var name = ""
+        var area = ""
         var dataId = ""
         var coords = ""
     }
@@ -533,21 +586,23 @@ enum MapsResolve {
         guard let u = URL(string: raw), isMapsHost(u.host ?? "", path: u.path) else { return Details() }
         var result = Details(url: u.absoluteString)
         let path = u.path
+        var label = ""
         if let regex = try? NSRegularExpression(pattern: #"/maps/(?:place|search)/([^/]+)"#),
            let match = regex.firstMatch(in: path, range: NSRange(path.startIndex..., in: path)),
            let range = Range(match.range(at: 1), in: path) {
-            var name = String(path[range]).removingPercentEncoding?.replacingOccurrences(of: "+", with: " ") ?? ""
-            if name.range(of: #"^(@|[-+]?\d+\.\d+,|place_id:)"#, options: .regularExpression) != nil { name = "" }
-            if let at = name.firstIndex(of: "@") { name = String(name[..<at]) }
-            result.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            label = decodeMapsLabel(String(path[range]))
+            if label.range(of: #"^(@|[-+]?\d+\.\d+,|place_id:)"#, options: .regularExpression) != nil { label = "" }
         }
-        if result.name.isEmpty {
+        if label.isEmpty {
             let q = URLComponents(url: u, resolvingAgainstBaseURL: false)?
                 .queryItems?
                 .first { $0.name == "query" || $0.name == "q" }?
                 .value ?? ""
-            result.name = q
+            label = decodeMapsLabel(q)
         }
+        let split = splitMapsPlaceLabel(label)
+        result.name = split.name
+        result.area = split.area
         if let id = raw.range(of: #"0x[0-9a-f]+(?::|%3a)0x[0-9a-f]+"#, options: [.regularExpression, .caseInsensitive]) {
             result.dataId = String(raw[id]).replacingOccurrences(of: "%3A", with: ":", options: .caseInsensitive)
         }
