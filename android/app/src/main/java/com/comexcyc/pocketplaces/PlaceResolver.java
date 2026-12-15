@@ -31,7 +31,9 @@ final class PlaceResolver {
             String token = tokenMatch.group().replaceAll("[.,;!）】]+$", "");
             JSONObject expanded = expand(token);
             fillFromUrl(out, expanded.optString("url", token));
-            if (out.optString("name").isEmpty() && !expanded.optString("name").isEmpty()) {
+            if (isConsentTitle(out.optString("name"))) out.put("name", "");
+            if (out.optString("name").isEmpty() && !expanded.optString("name").isEmpty()
+                && !isConsentTitle(expanded.optString("name"))) {
                 out.put("name", expanded.optString("name"));
             }
             if (out.optString("dataId").isEmpty() && !expanded.optString("dataId").isEmpty()) {
@@ -41,6 +43,10 @@ final class PlaceResolver {
                 out.put("coords", expanded.optString("coords"));
             }
             String name = out.optString("name", "");
+            if (isConsentTitle(name)) {
+                name = "";
+                out.put("name", "");
+            }
             String area = out.optString("area", "");
             String coords = out.optString("coords", "");
             String lang = (language == null || language.isBlank()) ? "en" : language.split("-")[0];
@@ -51,7 +57,7 @@ final class PlaceResolver {
             if (!serpKey.isEmpty() && !serpKey.contains("paste-your")) {
                 JSONObject hit = serpMaps(query, lang, serpKey, coords);
                 if (hit != null) {
-                    if (name.isEmpty()) {
+                    if (name.isEmpty() || isConsentTitle(name)) {
                         name = hit.optString("name", "");
                         out.put("name", name);
                     }
@@ -67,16 +73,24 @@ final class PlaceResolver {
                 }
             }
             name = out.optString("name", "");
+            if (isConsentTitle(name)) {
+                name = "";
+                out.put("name", "");
+            }
             area = out.optString("area", "");
             if (name.isEmpty() || area.isEmpty()) {
                 JSONObject geo = nominatim(name, coords, language == null || language.isBlank() ? "en" : language);
                 if (geo != null) {
-                    if (name.isEmpty()) out.put("name", geo.optString("name", ""));
+                    if (name.isEmpty() || isConsentTitle(name)) {
+                        String geoName = geo.optString("name", "");
+                        if (!isConsentTitle(geoName)) out.put("name", geoName);
+                    }
                     if (area.isEmpty()) out.put("area", geo.optString("area", ""));
                     if (out.optString("category").isEmpty()) out.put("category", geo.optString("category", ""));
                     if (out.optString("source").isEmpty()) out.put("source", "nominatim");
                 }
             }
+            if (isConsentTitle(out.optString("name"))) out.put("name", "");
             String dataId = out.optString("dataId", "");
             if (!serpKey.isEmpty() && !serpKey.contains("paste-your")
                 && dataId.matches("(?i)0x[0-9a-f]+:0x[0-9a-f]+")) {
@@ -199,9 +213,56 @@ final class PlaceResolver {
         return "maps.app.goo.gl".equals(h) || ("goo.gl".equals(h) && path.startsWith("/maps/"));
     }
 
+    private static final String CONSENT_COOKIE = "CONSENT=YES+; SOCS=CAESHAgBEhIaAB";
+
+    private static boolean isConsentHost(String host) {
+        return host != null && host.toLowerCase(Locale.ROOT).startsWith("consent.");
+    }
+
+    private static boolean isConsentTitle(String raw) {
+        if (raw == null || raw.isBlank()) return false;
+        String n = java.text.Normalizer.normalize(raw, java.text.Normalizer.Form.NFD)
+            .replaceAll("\\p{M}+", "")
+            .toLowerCase(Locale.ROOT)
+            .replaceAll("\\s+", " ")
+            .trim();
+        return n.contains("antes de continuar")
+            || n.contains("before you continue")
+            || n.contains("avant de continuer")
+            || n.contains("prima di continuare")
+            || n.matches(".*bevor (sie |du )?fortfahren.*")
+            || n.contains("voordat u doorgaat")
+            || n.matches(".*zanim (przejdziesz|zaczniesz).*")
+            || n.contains("mielott folytat")
+            || n.matches(".*inainte (de a continua|sa continui).*")
+            || n.contains("antes de seguir")
+            || n.contains("계속하기 전에")
+            || n.contains("继续之前") || n.contains("繼續之前")
+            || n.contains("続行する前") || n.contains("続ける前");
+    }
+
     private static String scrubTitle(String raw) {
         if (raw == null) return "";
-        return raw.replaceAll("(?i)\\s*[-–—|·•]\\s*Google Maps\\s*$", "").trim();
+        String cleaned = raw.replaceAll("(?i)\\s*[-–—|·•]\\s*Google Maps\\s*$", "").trim();
+        return isConsentTitle(cleaned) ? "" : cleaned;
+    }
+
+    private static String unwrapConsent(String raw, String base) {
+        try {
+            URI u = base == null || base.isEmpty() ? URI.create(raw) : URI.create(base).resolve(raw);
+            if (!isConsentHost(u.getHost()) && (u.getPath() == null || !u.getPath().toLowerCase(Locale.ROOT).contains("/consent"))) {
+                return u.toString();
+            }
+            String query = u.getRawQuery();
+            if (query == null) return "";
+            for (String part : query.split("&")) {
+                int eq = part.indexOf('=');
+                if (eq < 0) continue;
+                if (!"continue".equals(part.substring(0, eq))) continue;
+                return URLDecoder.decode(part.substring(eq + 1), StandardCharsets.UTF_8);
+            }
+        } catch (Exception ignored) {}
+        return "";
     }
 
     private static JSONObject hintsFromHtml(String html) throws Exception {
@@ -228,60 +289,145 @@ final class PlaceResolver {
                 out.put("url", refresh.group(1));
             }
         }
+        if (out.optString("url").isEmpty()) {
+            Matcher cont = Pattern.compile("(?i)[?&]continue=([^&\"'<\\s]+)").matcher(html);
+            if (cont.find()) {
+                try {
+                    out.put("url", URLDecoder.decode(cont.group(1).replace("&amp;", "&"), StandardCharsets.UTF_8));
+                } catch (Exception ignored) {
+                    out.put("url", cont.group(1));
+                }
+            }
+        }
         return out;
     }
 
     private static JSONObject expand(String raw) throws Exception {
         JSONObject out = new JSONObject().put("url", raw).put("name", "").put("dataId", "").put("coords", "");
-        URI current = URI.create(raw);
-        if (!mapsHostOk(current.getHost(), current.getPath())) return out;
-        if (!isShort(current)) {
+        String current = raw;
+        URI start = URI.create(current);
+        if (isConsentHost(start.getHost())) {
+            String cont = unwrapConsent(current, null);
+            if (cont.isEmpty()) return out;
+            current = cont;
+            start = URI.create(current);
+        }
+        if (!mapsHostOk(start.getHost(), start.getPath()) && !isShort(start)) return out;
+        if (!isShort(start) && mapsHostOk(start.getHost(), start.getPath())) {
             JSONObject details = empty();
-            fillFromUrl(details, raw);
+            fillFromUrl(details, current);
             return new JSONObject()
-                .put("url", raw)
+                .put("url", current)
                 .put("name", details.optString("name"))
                 .put("dataId", details.optString("dataId"))
                 .put("coords", details.optString("coords"));
         }
-        HttpURLConnection conn = (HttpURLConnection) new URL(raw).openConnection();
-        conn.setInstanceFollowRedirects(true);
-        conn.setRequestMethod("GET");
-        conn.setRequestProperty("User-Agent", "PocketPlaces/0.1");
-        conn.setConnectTimeout(5000);
-        conn.setReadTimeout(5000);
-        try {
-            conn.connect();
-            StringBuilder body = new StringBuilder();
-            try (java.io.InputStream in = conn.getInputStream()) {
-                byte[] buf = new byte[4096];
-                int n, total = 0;
-                while ((n = in.read(buf)) >= 0 && total < 180_000) {
-                    int keep = Math.min(n, 180_000 - total);
-                    body.append(new String(buf, 0, keep, StandardCharsets.UTF_8));
-                    total += keep;
+        String html = "";
+        String finalStr = current;
+        for (int hop = 0; hop < 8; hop++) {
+            URI here = URI.create(current);
+            if (isConsentHost(here.getHost())) {
+                String cont = unwrapConsent(current, null);
+                if (!cont.isEmpty() && !cont.equals(current)) {
+                    current = cont;
+                    continue;
                 }
-            } catch (Exception ignored) {}
-            JSONObject hints = hintsFromHtml(body.toString());
-            URL finalUrl = conn.getURL();
-            String finalStr = raw;
-            if (mapsHostOk(finalUrl.getHost(), finalUrl.getPath())) finalStr = finalUrl.toString();
-            if (!hints.optString("url").isEmpty()) {
-                try {
-                    URI next = URI.create(hints.optString("url"));
-                    if (mapsHostOk(next.getHost(), next.getPath())) finalStr = next.toString();
-                } catch (Exception ignored) {}
+                break;
             }
-            out.put("url", finalStr);
-            JSONObject details = empty();
-            fillFromUrl(details, finalStr);
-            out.put("name", details.optString("name").isEmpty() ? hints.optString("name") : details.optString("name"));
-            out.put("dataId", details.optString("dataId").isEmpty() ? hints.optString("dataId") : details.optString("dataId"));
-            out.put("coords", details.optString("coords").isEmpty() ? hints.optString("coords") : details.optString("coords"));
-            return out;
-        } finally {
-            conn.disconnect();
+            if (!isShort(here) && mapsHostOk(here.getHost(), here.getPath())) {
+                finalStr = current;
+                break;
+            }
+            HttpURLConnection conn = (HttpURLConnection) new URL(current).openConnection();
+            conn.setInstanceFollowRedirects(false);
+            conn.setRequestMethod("GET");
+            conn.setRequestProperty("User-Agent", "PocketPlaces/0.1");
+            conn.setRequestProperty("Cookie", CONSENT_COOKIE);
+            conn.setConnectTimeout(5000);
+            conn.setReadTimeout(5000);
+            try {
+                conn.connect();
+                int code = conn.getResponseCode();
+                String location = conn.getHeaderField("Location");
+                if (location != null && !location.isEmpty() && code >= 300 && code < 400) {
+                    String next = unwrapConsent(location, current);
+                    if (next.isEmpty()) next = URI.create(current).resolve(location).toString();
+                    URI n = URI.create(next);
+                    if (isConsentHost(n.getHost())) {
+                        String cont = unwrapConsent(next, null);
+                        if (!cont.isEmpty()) next = cont;
+                    }
+                    current = next;
+                    continue;
+                }
+                StringBuilder body = new StringBuilder();
+                try (java.io.InputStream in = conn.getInputStream()) {
+                    byte[] buf = new byte[4096];
+                    int n, total = 0;
+                    while ((n = in.read(buf)) >= 0 && total < 180_000) {
+                        int keep = Math.min(n, 180_000 - total);
+                        body.append(new String(buf, 0, keep, StandardCharsets.UTF_8));
+                        total += keep;
+                    }
+                } catch (Exception ignored) {}
+                html = body.toString();
+                finalStr = conn.getURL().toString();
+                if (isConsentHost(URI.create(finalStr).getHost())) {
+                    String cont = unwrapConsent(finalStr, null);
+                    if (!cont.isEmpty() && !cont.equals(finalStr)) {
+                        current = cont;
+                        html = "";
+                        continue;
+                    }
+                }
+                JSONObject hints = hintsFromHtml(html);
+                if (!hints.optString("url").isEmpty()) {
+                    try {
+                        String next = unwrapConsent(hints.optString("url"), finalStr);
+                        if (next.isEmpty()) next = URI.create(finalStr).resolve(hints.optString("url")).toString();
+                        URI target = URI.create(next);
+                        if (isConsentHost(target.getHost())) {
+                            String cont = unwrapConsent(next, null);
+                            if (!cont.isEmpty()) {
+                                next = cont;
+                                target = URI.create(next);
+                            }
+                        }
+                        if (mapsHostOk(target.getHost(), target.getPath()) || isConsentHost(target.getHost()) || isShort(target)) {
+                            current = next;
+                            html = "";
+                            continue;
+                        }
+                    } catch (Exception ignored) {}
+                }
+                break;
+            } finally {
+                conn.disconnect();
+            }
         }
+        try {
+            URI done = URI.create(finalStr);
+            if (isConsentHost(done.getHost())) {
+                String cont = unwrapConsent(finalStr, null);
+                if (!cont.isEmpty()) finalStr = cont;
+            }
+            done = URI.create(finalStr);
+            if (!mapsHostOk(done.getHost(), done.getPath())) finalStr = raw;
+        } catch (Exception ignored) {
+            finalStr = raw;
+        }
+        JSONObject details = empty();
+        fillFromUrl(details, finalStr);
+        JSONObject hints = hintsFromHtml(html);
+        String name = details.optString("name").isEmpty() ? hints.optString("name") : details.optString("name");
+        if (isConsentTitle(name)) name = "";
+        out.put("url", details.optString("url").isEmpty()
+            ? (mapsHostOk(URI.create(finalStr).getHost(), URI.create(finalStr).getPath()) ? finalStr : "")
+            : details.optString("url"));
+        out.put("name", name);
+        out.put("dataId", details.optString("dataId").isEmpty() ? hints.optString("dataId") : details.optString("dataId"));
+        out.put("coords", details.optString("coords").isEmpty() ? hints.optString("coords") : details.optString("coords"));
+        return out;
     }
 
     private static void fillFromUrl(JSONObject out, String raw) throws Exception {

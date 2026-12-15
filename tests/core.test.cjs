@@ -119,6 +119,53 @@ test('expandMapsUrl recovers name from HTML when final URL is nameless',async()=
  assert.equal(expanded.dataId,'0xabc:0xdef')
  assert.equal(expanded.coords,'38.72,-9.14')
 })
+test('consent titles are rejected and continue= targets are unwrapped',async()=>{
+ const {isConsentTitle,unwrapConsentUrl,scrubMapsTitle,hintsFromMapsHtml,expandMapsUrl,resolveMapsShare}=await import('../server.mjs')
+ assert.equal(isConsentTitle('Antes de continuar'),true)
+ assert.equal(isConsentTitle('Antes De Continuar'),true)
+ assert.equal(isConsentTitle('Before you continue'),true)
+ assert.equal(isConsentTitle('Cafe Rio'),false)
+ assert.equal(scrubMapsTitle('Antes de continuar'),'')
+ assert.equal(hintsFromMapsHtml('<title>Antes de continuar</title>').name,'')
+ const long='https://www.google.com/maps/place/Sushi+Bar/@38.72,-9.14,17z/data=!3m1!4b1!4m6!3m5!1s0x1:0x2'
+ const consent='https://consent.google.com/m?continue='+encodeURIComponent(long)+'&hl=pt-PT'
+ assert.equal(unwrapConsentUrl(consent),long)
+ const viaLocation=await expandMapsUrl(short,async(url)=>{
+  if(String(url).includes('maps.app.goo.gl')){
+   return {
+    status:302,ok:false,url:String(url),
+    headers:{get:name=>String(name).toLowerCase()==='location'?consent:null},
+    text:async()=>''
+   }
+  }
+  return {status:200,ok:true,url:long,text:async()=>''}
+ })
+ assert.equal(viaLocation.url,long)
+ assert.equal(viaLocation.name,'Sushi Bar')
+ const viaLanded=await expandMapsUrl(short,async()=>({
+  status:200,ok:true,url:consent,
+  text:async()=>'<title>Antes de continuar</title>'
+ }))
+ assert.equal(viaLanded.url,long)
+ assert.equal(viaLanded.name,'Sushi Bar')
+ assert.notEqual(viaLanded.name,'Antes de continuar')
+ const resolved=await resolveMapsShare({url:short,locale:'pt-PT'},'','serp-key',async(url)=>{
+  if(String(url).includes('maps.app.goo.gl')){
+   return {status:302,ok:false,url:String(url),headers:{get:()=>consent},text:async()=>''}
+  }
+  if(String(url).includes('serpapi.com')){
+   return Response.json({place_results:{title:'Sushi Bar',address:'Rua Nova, Lisboa',type:'Sushi',data_id:'0x1:0x2',rating:4.5}})
+  }
+  return {status:200,ok:true,url:long,text:async()=>''}
+ })
+ assert.equal(resolved.name,'Sushi Bar')
+ assert.equal(/antes de continuar/i.test(resolved.name),false)
+ assert.equal(resolved.area,'Rua Nova, Lisboa')
+})
+test('mergeResolved refuses consent interstitial titles',()=>{
+ assert.equal(mergeResolved(parseShare(short),{url:short,name:'Antes de continuar'}),null)
+ assert.equal(mergeResolved(parseShare(short),{url:short,name:'Before you continue'}),null)
+})
 test('mergeResolved keeps reviews, intro, rating and dataId from resolve',()=>{
  const local=parseShare(short)
  const place=mergeResolved(local,{

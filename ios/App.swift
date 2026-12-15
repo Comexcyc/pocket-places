@@ -176,6 +176,7 @@ enum MapsResolve {
         let expanded = await expand(token)
         let details = details(from: expanded.url)
         var name = details.name.isEmpty ? expanded.name : details.name
+        if isConsentTitle(name) { name = "" }
         var area = ""
         var category = ""
         var dataId = details.dataId.isEmpty ? expanded.dataId : details.dataId
@@ -189,7 +190,7 @@ enum MapsResolve {
         let query = name.isEmpty ? (expanded.url.isEmpty ? token : expanded.url) : name
         if !serpKey.isEmpty {
             if let hit = await serpMaps(query: query, language: lang, key: serpKey, coords: coords) {
-                if name.isEmpty { name = hit.name }
+                if name.isEmpty || isConsentTitle(name) { name = hit.name }
                 if area.isEmpty { area = hit.area }
                 if category.isEmpty { category = hit.category }
                 if dataId.isEmpty { dataId = hit.dataId }
@@ -198,14 +199,18 @@ enum MapsResolve {
                 if source.isEmpty { source = "serpapi" }
             }
         }
+        if isConsentTitle(name) { name = "" }
         if name.isEmpty || area.isEmpty {
             if let geo = await nominatim(name: name, coords: coords, language: language) {
-                if name.isEmpty { name = geo.name }
+                if name.isEmpty || isConsentTitle(name) {
+                    if !isConsentTitle(geo.name) { name = geo.name }
+                }
                 if area.isEmpty { area = geo.area }
                 if category.isEmpty { category = geo.category }
                 if source.isEmpty { source = "nominatim" }
             }
         }
+        if isConsentTitle(name) { name = "" }
         if !serpKey.isEmpty && dataId.range(of: #"^0x[0-9a-f]+:0x[0-9a-f]+$"#, options: [.regularExpression, .caseInsensitive]) != nil {
             reviews = await serpReviews(dataId: dataId, language: lang, key: serpKey)
         }
@@ -349,12 +354,59 @@ enum MapsResolve {
         var coords = ""
     }
 
+    private static let consentCookie = "CONSENT=YES+; SOCS=CAESHAgBEhIaAB"
+
+    nonisolated private static func isConsentHost(_ host: String?) -> Bool {
+        (host ?? "").lowercased().hasPrefix("consent.")
+    }
+
+    nonisolated private static func isConsentTitle(_ raw: String) -> Bool {
+        let folded = raw.folding(options: .diacriticInsensitive, locale: Locale(identifier: "en_US_POSIX"))
+            .lowercased()
+            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if folded.isEmpty { return false }
+        return folded.contains("antes de continuar")
+            || folded.contains("before you continue")
+            || folded.contains("avant de continuer")
+            || folded.contains("prima di continuare")
+            || folded.range(of: #"bevor (sie |du )?fortfahren"#, options: .regularExpression) != nil
+            || folded.contains("voordat u doorgaat")
+            || folded.range(of: #"zanim (przejdziesz|zaczniesz)"#, options: .regularExpression) != nil
+            || folded.contains("mielott folytat")
+            || folded.range(of: #"inainte (de a continua|sa continui)"#, options: .regularExpression) != nil
+            || folded.contains("antes de seguir")
+            || folded.contains("계속하기 전에")
+            || folded.contains("继续之前") || folded.contains("繼續之前")
+            || folded.contains("続行する前") || folded.contains("続ける前")
+    }
+
     nonisolated private static func scrubTitle(_ raw: String) -> String {
         var value = raw
         if let regex = try? NSRegularExpression(pattern: #"\s*[-–—|·•]\s*Google Maps\s*$"#, options: .caseInsensitive) {
             value = regex.stringByReplacingMatches(in: value, range: NSRange(value.startIndex..., in: value), withTemplate: "")
         }
-        return value.trimmingCharacters(in: .whitespacesAndNewlines)
+        value = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        return isConsentTitle(value) ? "" : value
+    }
+
+    nonisolated private static func unwrapConsent(_ raw: String, base: String? = nil) -> String? {
+        let url: URL?
+        if let base, let baseURL = URL(string: base) {
+            url = URL(string: raw, relativeTo: baseURL)?.absoluteURL
+        } else {
+            url = URL(string: raw)
+        }
+        guard let url else { return nil }
+        if isConsentHost(url.host) || url.path.lowercased().contains("/consent") {
+            if let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
+               let cont = items.first(where: { $0.name == "continue" })?.value,
+               !cont.isEmpty {
+                return cont
+            }
+            return nil
+        }
+        return url.absoluteString
     }
 
     nonisolated private static func firstCapture(_ pattern: String, in html: String) -> String {
@@ -378,7 +430,10 @@ enum MapsResolve {
             let parts = String(html[match]).dropFirst().split(separator: ",")
             if parts.count >= 2 { result.coords = "\(parts[0]),\(parts[1])" }
         }
-        let refresh = firstCapture(#"url=([^"'>\s]+)"#, in: html)
+        var refresh = firstCapture(#"url=([^"'>\s]+)"#, in: html)
+        if refresh.isEmpty {
+            refresh = firstCapture(#"[?&]continue=([^&"'<\s]+)"#, in: html)
+        }
         if !refresh.isEmpty {
             result.url = refresh.removingPercentEncoding ?? refresh
         }
@@ -386,35 +441,85 @@ enum MapsResolve {
     }
 
     nonisolated private static func expand(_ raw: String) async -> Expanded {
-        guard let start = URL(string: raw), isMapsHost(start.host ?? "", path: start.path) else {
+        var currentRaw = raw
+        guard var current = URL(string: currentRaw) else { return Expanded(url: raw) }
+        if isConsentHost(current.host) {
+            guard let cont = unwrapConsent(currentRaw), let next = URL(string: cont) else {
+                return Expanded()
+            }
+            currentRaw = cont
+            current = next
+        }
+        guard isMapsHost(current.host ?? "", path: current.path) || isShort(current) else {
             return Expanded(url: raw)
         }
-        if !isShort(start) {
-            let details = details(from: raw)
-            return Expanded(url: raw, name: details.name, dataId: details.dataId, coords: details.coords)
+        if !isShort(current) && isMapsHost(current.host ?? "", path: current.path) {
+            let details = details(from: currentRaw)
+            return Expanded(url: currentRaw, name: details.name, dataId: details.dataId, coords: details.coords)
         }
-        do {
-            var request = URLRequest(url: start)
-            request.httpMethod = "GET"
-            let (data, response) = try await session.data(for: request)
-            var final = response.url?.absoluteString ?? raw
-            let html = String(data: data.prefix(180_000), encoding: .utf8) ?? ""
+        var html = ""
+        var final = currentRaw
+        for _ in 0..<8 {
+            guard let here = URL(string: currentRaw) else { break }
+            if isConsentHost(here.host) {
+                guard let cont = unwrapConsent(currentRaw), cont != currentRaw else { break }
+                currentRaw = cont
+                continue
+            }
+            if !isShort(here) && isMapsHost(here.host ?? "", path: here.path) {
+                final = currentRaw
+                break
+            }
+            do {
+                var request = URLRequest(url: here)
+                request.httpMethod = "GET"
+                request.setValue(consentCookie, forHTTPHeaderField: "Cookie")
+                let (data, response) = try await session.data(for: request)
+                final = response.url?.absoluteString ?? currentRaw
+                if let landed = URL(string: final), isConsentHost(landed.host),
+                   let cont = unwrapConsent(final), cont != final {
+                    currentRaw = cont
+                    continue
+                }
+                html = String(data: data.prefix(180_000), encoding: .utf8) ?? ""
+                let page = hints(from: html)
+                if !page.url.isEmpty {
+                    var next = unwrapConsent(page.url, base: final) ?? page.url
+                    if let nextURL = URL(string: next), isConsentHost(nextURL.host),
+                       let cont = unwrapConsent(next) {
+                        next = cont
+                    }
+                    if let nextURL = URL(string: next),
+                       isMapsHost(nextURL.host ?? "", path: nextURL.path)
+                        || isConsentHost(nextURL.host)
+                        || isShort(nextURL) {
+                        currentRaw = next
+                        html = ""
+                        continue
+                    }
+                }
+                break
+            } catch {
+                break
+            }
+        }
+        if let done = URL(string: final), isConsentHost(done.host), let cont = unwrapConsent(final) {
+            final = cont
+        }
+        if let done = URL(string: final), isMapsHost(done.host ?? "", path: done.path) {
+            let details = details(from: final)
             let page = hints(from: html)
-            if !page.url.isEmpty, let next = URL(string: page.url), isMapsHost(next.host ?? "", path: next.path) {
-                final = next.absoluteString
-            }
-            if let done = URL(string: final), isMapsHost(done.host ?? "", path: done.path) {
-                let details = details(from: final)
-                return Expanded(
-                    url: final,
-                    name: details.name.isEmpty ? page.name : details.name,
-                    dataId: details.dataId.isEmpty ? page.dataId : details.dataId,
-                    coords: details.coords.isEmpty ? page.coords : details.coords
-                )
-            }
-            return Expanded(url: raw, name: page.name, dataId: page.dataId, coords: page.coords)
-        } catch {}
-        return Expanded(url: raw)
+            var name = details.name.isEmpty ? page.name : details.name
+            if isConsentTitle(name) { name = "" }
+            return Expanded(
+                url: final,
+                name: name,
+                dataId: details.dataId.isEmpty ? page.dataId : details.dataId,
+                coords: details.coords.isEmpty ? page.coords : details.coords
+            )
+        }
+        let page = hints(from: html)
+        return Expanded(url: raw, name: isConsentTitle(page.name) ? "" : page.name, dataId: page.dataId, coords: page.coords)
     }
 
     private struct Details {

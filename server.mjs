@@ -59,13 +59,62 @@ export function detailsFromMapsUrl(raw){
  }catch{return {url:'',name:'',dataId:'',coords:''}}
 }
 
+const CONSENT_COOKIE='CONSENT=YES+; SOCS=CAESHAgBEhIaAB'
+
+export function isConsentHost(hostname=''){
+ return /^consent\./i.test(String(hostname||''))
+}
+
+/** Google EU/PT consent interstitial titles must never become place names. */
+export function isConsentTitle(raw=''){
+ const n=String(raw||'')
+  .normalize('NFD').replace(/\p{M}/gu,'')
+  .toLowerCase().replace(/\s+/g,' ').trim()
+ if(!n)return false
+ return /antes de continuar/.test(n)||
+  /before you continue/.test(n)||
+  /avant de continuer/.test(n)||
+  /prima di continuare/.test(n)||
+  /bevor (sie |du )?fortfahren/.test(n)||
+  /voordat u doorgaat/.test(n)||
+  /zanim (przejdziesz|zaczniesz)/.test(n)||
+  /mielott folytat/.test(n)||
+  /inainte (de a continua|sa continui)/.test(n)||
+  /antes de seguir/.test(n)||
+  /계속하기 전에/.test(n)||
+  /继续之前|繼續之前/.test(n)||
+  /続行する前|続ける前/.test(n)
+}
+
 export function scrubMapsTitle(raw=''){
- return String(raw||'')
+ const cleaned=String(raw||'')
   .replace(/&amp;/g,'&').replace(/&#39;/g,"'").replace(/&quot;/g,'"')
   .replace(/\s*[-–—|·•]\s*Google Maps\s*$/i,'')
   .replace(/\s*·\s*Google\s*$/i,'')
   .replace(/\s+/g,' ')
   .trim()
+ return isConsentTitle(cleaned)?'':cleaned
+}
+
+/** Prefer the real Maps target buried in consent.google.com?continue=… */
+export function unwrapConsentUrl(raw='',base=''){
+ try{
+  const u=base?new URL(raw,base):new URL(raw)
+  if(isConsentHost(u.hostname)||/\/consent/i.test(u.pathname)){
+   const cont=u.searchParams.get('continue')
+   if(cont){
+    try{return new URL(cont).href}catch{return cont}
+   }
+  }
+  return u.href
+ }catch{return ''}
+}
+
+function headerGet(headers,name){
+ if(!headers)return ''
+ if(typeof headers.get==='function')return headers.get(name)||headers.get(name.toLowerCase())||''
+ const key=Object.keys(headers).find(k=>k.toLowerCase()===name.toLowerCase())
+ return key?String(headers[key]||''):''
 }
 
 export function hintsFromMapsHtml(html=''){
@@ -75,6 +124,10 @@ export function hintsFromMapsHtml(html=''){
  let redirect=''
  if(refresh?.[1]){
   try{redirect=decodeURIComponent(refresh[1].replace(/&amp;/g,'&'))}catch{redirect=refresh[1]}
+ }
+ const cont=text.match(/[?&]continue=([^&"'<\s]+)/i)?.[1]
+ if(!redirect&&cont){
+  try{redirect=decodeURIComponent(cont.replace(/&amp;/g,'&'))}catch{redirect=cont}
  }
  const og=text.match(/property=["']og:title["'][^>]*content=["']([^"']+)["']/i)||
   text.match(/content=["']([^"']+)["'][^>]*property=["']og:title["']/i)
@@ -90,37 +143,113 @@ export async function expandMapsUrl(url,request=fetch){
  if(!current)return {url:'',html:'',name:'',dataId:'',coords:''}
  let parsed
  try{parsed=new URL(current)}catch{return {url:'',html:'',name:'',dataId:'',coords:''}}
- if(!mapsHostOk(parsed.hostname,parsed.pathname))return {url:'',html:'',name:'',dataId:'',coords:''}
- if(!isShortMaps(parsed)){
+ if(isConsentHost(parsed.hostname)){
+  const cont=unwrapConsentUrl(current)
+  if(cont)current=cont
+  else return {url:'',html:'',name:'',dataId:'',coords:''}
+  try{parsed=new URL(current)}catch{return {url:'',html:'',name:'',dataId:'',coords:''}}
+ }
+ if(!mapsHostOk(parsed.hostname,parsed.pathname)&&!isShortMaps(parsed)){
+  return {url:'',html:'',name:'',dataId:'',coords:''}
+ }
+ if(!isShortMaps(parsed)&&mapsHostOk(parsed.hostname,parsed.pathname)){
   const details=detailsFromMapsUrl(current)
   return {url:current,html:'',name:details.name,dataId:details.dataId,coords:details.coords}
  }
- const response=await request(current,{
-  method:'GET',
-  redirect:'follow',
-  signal:AbortSignal.timeout(6500),
-  headers:{Accept:'text/html,application/xhtml+xml','User-Agent':'PocketPlaces/0.1'}
- })
- let final=response.url||current
  let html=''
- try{html=await response.text()}catch{html=''}
- html=String(html||'').slice(0,180_000)
- const hints=hintsFromMapsHtml(html)
- if(hints.redirect){
+ let final=current
+ for(let hop=0;hop<8;hop++){
+  let here
+  try{here=new URL(current)}catch{break}
+  if(isConsentHost(here.hostname)){
+   const cont=unwrapConsentUrl(current)
+   if(cont&&cont!==current){current=cont;continue}
+   break
+  }
+  if(!isShortMaps(here)&&mapsHostOk(here.hostname,here.pathname)){
+   final=current
+   break
+  }
+  if(!mapsHostOk(here.hostname,here.pathname)&&!isShortMaps(here))break
+  const response=await request(current,{
+   method:'GET',
+   redirect:'manual',
+   signal:AbortSignal.timeout(6500),
+   headers:{
+    Accept:'text/html,application/xhtml+xml',
+    'User-Agent':'PocketPlaces/0.1',
+    Cookie:CONSENT_COOKIE
+   }
+  })
+  const status=Number(response.status)||0
+  const location=headerGet(response.headers,'location')
+  if(location&&(status===0||(status>=300&&status<400))){
+   let next=unwrapConsentUrl(location,current)
+   if(!next){
+    try{next=new URL(location,current).href}catch{break}
+   }
+   try{
+    const n=new URL(next)
+    if(isConsentHost(n.hostname)){
+     const cont=unwrapConsentUrl(next)
+     if(cont)next=cont
+    }
+   }catch{}
+   current=next
+   continue
+  }
+  final=response.url||current
   try{
-   const next=new URL(hints.redirect,final)
-   if(mapsHostOk(next.hostname,next.pathname))final=next.href
+   const landed=new URL(final)
+   if(isConsentHost(landed.hostname)){
+    const cont=unwrapConsentUrl(final)
+    if(cont&&cont!==final){current=cont;continue}
+   }
   }catch{}
+  try{html=await response.text()}catch{html=''}
+  html=String(html||'').slice(0,180_000)
+  const hints=hintsFromMapsHtml(html)
+  if(hints.redirect){
+   try{
+    let next=unwrapConsentUrl(hints.redirect,final)||new URL(hints.redirect,final).href
+    const n=new URL(next)
+    if(isConsentHost(n.hostname)){
+     const cont=unwrapConsentUrl(next)
+     if(cont)next=cont
+    }
+    const target=new URL(next)
+    if(mapsHostOk(target.hostname,target.pathname)||isConsentHost(target.hostname)||isShortMaps(target)){
+     current=next
+     html=''
+     continue
+    }
+   }catch{}
+  }
+  break
  }
  try{
-  const done=new URL(final)
-  if(!mapsHostOk(done.hostname,done.pathname))final=current
- }catch{final=current}
+  let done=new URL(final)
+  if(isConsentHost(done.hostname)){
+   const cont=unwrapConsentUrl(final)
+   if(cont){final=cont;done=new URL(final)}
+  }
+  if(!mapsHostOk(done.hostname,done.pathname))final=String(url||'').trim()
+ }catch{final=String(url||'').trim()}
  const details=detailsFromMapsUrl(final)
+ const hints=hintsFromMapsHtml(html)
+ let name=details.name||hints.name||''
+ if(isConsentTitle(name))name=''
+ let outUrl=details.url
+ if(!outUrl){
+  try{
+   const u=new URL(final)
+   if(mapsHostOk(u.hostname,u.pathname))outUrl=final
+  }catch{}
+ }
  return {
-  url:details.url||final,
+  url:outUrl,
   html,
-  name:details.name||hints.name||'',
+  name,
   dataId:details.dataId||hints.dataId||'',
   coords:details.coords||hints.coords||''
  }
@@ -208,15 +337,18 @@ export async function resolveMapsShare({url='',text='',locale='en'}={},braveKey=
  }
  const language=typeof locale==='string'&&/^[a-z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$/.test(locale)?locale.split('-')[0]:'en'
  let name=fromUrl.name||expanded.name||''
+ if(isConsentTitle(name))name=''
  let area='',category='',dataId=fromUrl.dataId||expanded.dataId||'',source=name?'url':''
  let rating=0,intro='',reviews=[]
  const coords=fromUrl.coords||expanded.coords||''
+ // Never query enrichment APIs with a consent interstitial title; prefer place URL / short token.
  const query=name||expanded.url||token
  if(serpKey){
   try{
    const hit=await mapsPlace(query,language,serpKey,request,coords)
    if(hit){
-    name=name||hit.name
+    // SerpAPI never hits consent HTML — prefer it whenever HTML/URL name was missing or junk.
+    if(!name||isConsentTitle(name))name=hit.name
     area=hit.area||area
     category=hit.category||category
     dataId=dataId||hit.dataId
@@ -235,7 +367,8 @@ export async function resolveMapsShare({url='',text='',locale='en'}={},braveKey=
    if(top){
     if(!name){
      name=scrubMapsTitle(top.title.replace(/\s*[-–—|·].*$/,'').replace(/\s*[|].*$/,'').trim())
-     source=source||'brave'
+     if(isConsentTitle(name))name=''
+     else source=source||'brave'
     }
     if(!area){
      const snip=top.description||''
@@ -253,7 +386,8 @@ export async function resolveMapsShare({url='',text='',locale='en'}={},braveKey=
   try{
    const geo=await nominatimLookup({name,coords,language},request)
    if(geo){
-    name=name||geo.name
+    if(!name||isConsentTitle(name))name=geo.name
+    if(isConsentTitle(name))name=''
     area=area||geo.area
     category=category||geo.category
     source=source||'nominatim'
@@ -265,6 +399,7 @@ export async function resolveMapsShare({url='',text='',locale='en'}={},braveKey=
    reviews=await latestReviews(dataId,language,serpKey,request)
   }catch{reviews=[]}
  }
+ if(isConsentTitle(name))name=''
  return {
   url:fromUrl.url||expanded.url||token,
   name:name||'',
