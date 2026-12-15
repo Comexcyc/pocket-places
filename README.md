@@ -12,13 +12,26 @@
 
 翻面可阅读三张里斯本示例卡的中文摘记，标注日期和出处，内容为手工整理的快照。自建地点不套用示例评价。配置 **SERPAPI_KEY** 后，翻面在应用内显示 **Google Maps** 评价摘记，并尽量附带 **Tripadvisor / Yelp** 片段（同一密钥；有密钥时不以站外链接为主路径）。缺 `data_id` 时会先用店名+位置查 Maps 再拉评价。无密钥时点「查找百科介绍」查 Wikipedia，可选打开 Tripadvisor / Yelp 网页；不再默认跳到「店名 + reviews」的 Google 网页搜索。同名分店仍可能对错地点。
 
-分享入库时会展开短链并补全店名、地址、分类；有 **SERPAPI_KEY** 时还会写入评分、简介与最新 Maps 评价（与网页 `server.mjs` 同一套 SerpAPI）。翻面刷新时再拉 Tripadvisor / Yelp。没有密钥时走 Nominatim + Wikipedia（免费）。**SERPAPI_KEY 是唯一需要你配置的密钥**（一次即可）：
+分享入库时会展开短链并补全店名、地址、分类；评价摘记走 **托管 Places API**（推荐）或构建时注入的 SerpAPI。翻面刷新时再拉 Tripadvisor / Yelp。**手机用户无需配置任何密钥。**
 
-| 端 | 一次配置 |
-|----|----------|
-| **iOS** | 编辑 `ios/Secrets.plist` 的 `SERPAPI_KEY`，或在 Xcode Scheme → Run → Environment Variables 里设同名变量 |
-| **Android** | `cp android/secrets.properties.example android/secrets.properties`，填入 `SERPAPI_KEY=…`（该文件已 gitignore） |
-| **Web 本地服务** | 环境变量 `SERPAPI_KEY=… node server.mjs` → http://127.0.0.1:8413/ |
+### 发布者一次性配置（Yingcan）
+
+手机端默认不向用户要 `SERPAPI_KEY`。你任选一种方式（做一次即可）：
+
+1. **托管代理（推荐，密钥不进安装包）**
+   - 在任意 HTTPS 主机上部署：`SERPAPI_KEY=… PLACE_API_PUBLIC=1 HOST=0.0.0.0 PORT=8080 node server.mjs`
+   - 可选：`POCKET_APP_TOKEN=…` 并在客户端请求头带 `X-Pocket-Token`
+   - 把该 HTTPS 根地址写入 **`PLACE_API_BASE`**（`ios/Secrets.plist` / `android/secrets.properties` 或 CI 环境变量），然后打 release 包
+   - 密钥只留在服务器环境变量；仓库里只提交公开的 API 地址也可以
+
+2. **CI 构建时注入（无独立主机时）**  
+   在 GitHub Actions / Xcode Cloud 等设 `SERPAPI_KEY`，release 构建写进 `BuildConfig` / 环境变量。用户仍零配置，但密钥会在二进制里。
+
+| 端 | 发布者配置 |
+|----|------------|
+| **iOS** | `PLACE_API_BASE=https://…`（优先）或 CI `SERPAPI_KEY` |
+| **Android** | 同上（`android/secrets.properties` 已 gitignore） |
+| **Web / 代理** | `SERPAPI_KEY=… PLACE_API_PUBLIC=1 node server.mjs` |
 
 可选：网页端再设 `BRAVE_SEARCH_API_KEY` 作简介兜底。不要把真实密钥提交到仓库。查询不包含私人备注。
 
@@ -42,9 +55,9 @@
 ## 验证
 
 1. `node --test tests/core.test.cjs`
-2. **真机（主路径）：** 配置 `SERPAPI_KEY` → 安装 debug 包 → 在 Google Maps 打开一家店 → 分享到口袋好去处 → 打开应用 → 约数秒内 toast「已联网补全并收藏」→ 列表出现卡片 → 翻面应有简介/评价（有密钥时）或至少有店名与地址
-3. 无密钥时：仍应自动收藏店名/地址（Nominatim），评价为空
-4. 另查冷启动收分享、连续分享、取消、重启后保留
+2. **真机（主路径）：** 发布者已设 `PLACE_API_BASE`（或 CI `SERPAPI_KEY`）→ 安装包 → Google Maps 分享到口袋好去处 → toast「已联网补全并收藏」→ 卡片 → 翻面有评价摘记；地图页应出现坐标钉
+3. 未部署代理且未注入密钥时：仍应自动收藏店名/地址（Nominatim），评价走百科/外链；分类仍可由店名关键词识别（如 MaMa Chicken → 餐馆）
+4. 另查冷启动收分享、连续分享、取消、重启后保留；地图页大陆轮廓可读
 
 ## 语言和最新评价
 

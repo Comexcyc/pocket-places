@@ -56,11 +56,17 @@ test('MaMa Chicken classifies as restaurant from name or Nominatim type',()=>{
  assert.equal(place.dataId,'0x89c2f711c9881011:0x1acb5465b43634d4')
  assert.equal(place.coords,'40.847207,-73.998065')
 })
-test('canOnlineReviews requires place-search meta (not bare PlaceReviews bridge)',()=>{
+test('canOnlineReviews requires place-search meta or hosted place-api (not bare PlaceReviews)',()=>{
  const match=html.match(/function canOnlineReviews\(\)\{[\s\S]*?\n\}/)
  assert.ok(match)
  assert.match(match[0],/meta\[name=place-search\]/)
- assert.ok(!/PlaceReviews\?\.lookup\s*\|\|/.test(match[0]))
+ assert.match(match[0],/placeApiBase/)
+ assert.ok(!/PlaceReviews\?\.lookup/.test(match[0]))
+})
+test('globe uses bundled continent coastline rings',()=>{
+ assert.match(html,/const continentRings=/)
+ assert.match(html,/"na":\[/)
+ assert.ok(!/const landPatches=/.test(html))
 })
 test('mergeResolved can auto-create from local share text when resolve is empty',()=>{
  const local=parseShare('Cafe Rio\nLisboa\n'+short)

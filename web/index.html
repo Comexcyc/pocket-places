@@ -1113,21 +1113,12 @@ const globeState={
  ready:false,points:[],rotY:-0.55,rotX:0.32,zoom:1,spin:true,
  drag:null,pinch:null,raf:0,fitted:false,hit:[],pulse:0,breath:0,stars:null
 }
-const geoTried=new Set()
+const geoTried=new Map() // key → last attempt ms (retry after cooldown)
 let geoBusy=false
-// Coarse continent silhouettes (lat,lng,rx°,ry°,tilt) — readable Earth, not a tile basemap
-const landPatches=[
- // Americas
- [48,-100,26,14,0.08],[38,-95,30,16,0.05],[20,-100,18,14,0.2],[5,-72,16,20,-0.1],
- [-10,-60,24,30,-0.12],[-35,-65,18,16,0.15],
- // Europe / Africa
- [55,15,22,12,0.05],[45,10,18,12,0.08],[20,15,20,28,0.05],[0,22,22,24,-0.08],[-25,25,16,18,0.1],
- // Asia / Oceania
- [60,90,34,12,0],[45,95,36,16,0.12],[30,105,28,18,-0.05],[15,100,18,14,0.1],
- [22,78,16,14,0],[-20,135,20,14,0.15],[-40,145,14,10,0.25],
- // Greenland / NZ accents
- [72,-40,14,8,0.2],[-42,172,8,6,0.3]
-]
+const GEO_RETRY_MS=90_000
+// Bundled continent coastlines (flat lat,lng rings) — custom canvas, not OSM tiles
+const continentRings={"na":[72,-168,70,-140,60,-140,55,-130,50,-125,48,-125,45,-124,40,-124,32,-117,25,-112,22,-110,18,-102,15,-95,18,-90,22,-85,25,-80,30,-81,25,-80,27,-82,30,-85,35,-76,40,-74,42,-70,45,-67,47,-65,50,-60,52,-56,55,-60,60,-65,65,-70,70,-75,72,-80,75,-80,78,-70,80,-60,75,-50,70,-55,65,-40,60,-45,55,-60,50,-55,48,-58,50,-65,55,-75,60,-85,62,-95,65,-100,70,-110,72,-120,72,-140,70,-160,72,-168],"sa":[12,-72,10,-62,5,-55,0,-50,-5,-35,-10,-35,-15,-38,-22,-40,-30,-48,-35,-52,-40,-62,-45,-65,-52,-68,-55,-68,-52,-70,-45,-75,-40,-74,-30,-72,-20,-70,-10,-78,-5,-80,0,-80,5,-78,10,-75,12,-72],"eu":[71,25,70,30,68,40,65,40,60,30,55,20,52,5,48,-5,43,-10,37,-9,36,-6,37,-2,40,0,42,3,44,8,40,15,37,15,35,25,38,28,41,29,42,28,45,30,48,35,50,35,55,40,60,45,65,50,70,50,71,40,71,25],"af":[37,-10,35,-6,32,-10,28,-15,20,-18,15,-17,5,-10,0,5,-5,10,-10,12,-20,12,-30,15,-35,18,-35,25,-30,30,-25,35,-20,40,-10,42,0,42,5,48,10,50,12,45,15,40,20,38,25,35,30,32,32,25,33,15,35,10,37,5,37,-5,37,-10],"as":[75,60,70,70,65,80,60,90,55,100,50,110,45,120,42,130,40,140,45,145,50,145,55,140,60,150,65,170,70,170,72,140,70,120,65,100,60,80,55,70,50,60,45,50,40,45,35,40,30,48,25,55,20,70,15,75,10,78,8,80,15,95,20,100,15,105,10,105,5,100,1,104,5,110,10,110,15,108,20,110,22,115,25,120,30,122,35,120,40,120,42,115,40,100,35,90,30,80,28,70,25,60,22,55,25,50,30,48,35,45,40,50,45,55,50,55,55,55,60,55,65,55,70,55,75,60],"au":[-10,142,-12,135,-15,128,-20,118,-25,115,-32,115,-35,118,-38,140,-38,148,-35,150,-30,153,-25,152,-20,148,-15,145,-12,143,-10,142],"ant":[-70,-180,-70,-120,-72,-60,-70,0,-72,60,-70,120,-70,180,-80,180,-80,-180,-70,-180],"gr":[83,-30,80,-20,75,-20,70,-25,65,-40,60,-45,65,-50,70,-55,75,-60,80,-55,83,-40,83,-30]}
+const DEFAULT_PLACE_API=(document.querySelector('meta[name=place-api]')?.content||'').trim().replace(/\/$/,'')
 function node(tag,text){const el=document.createElement(tag);el.textContent=text;return el}
 const categoryDrawings={
  plate: `<path d="M12 12v11q0 3 3 4v19m3-34v10q0 4-3 5m0-16v11M51 12q-5 5-5 17h5v17" fill="none" stroke="#80523c" stroke-width="2.4" stroke-linecap="round"/><ellipse cx="32" cy="31" rx="14" ry="15" fill="#b99577"/><circle cx="32" cy="29" r="14" fill="url(#COLOR)"/><circle cx="32" cy="29" r="9" fill="#f3d9b8" stroke="#c49b78"/><path d="M22 24q3-6 10-7" fill="none" stroke="#fffae9" stroke-width="2" stroke-linecap="round"/>`,
@@ -1314,32 +1305,28 @@ function drawGlobeFrame(){
  deep.addColorStop(1,'rgba(8,24,36,0.28)')
  ctx.fillStyle=deep
  ctx.fillRect(cx-radius,cy-radius,radius*2,radius*2)
- // Continent silhouettes — opaque enough to read as land, not mysterious green blobs
- for(const [lat0,lng0,rx,ry,tilt] of landPatches){
+ // Continent coastlines from bundled rings (fill + outline)
+ for(const ring of Object.values(continentRings)){
   const samples=[]
-  for(let a=0;a<Math.PI*2;a+=Math.PI/14){
-   const u=Math.cos(a)*rx,v=Math.sin(a)*ry
-   const lat=lat0+u*Math.cos(tilt)-v*Math.sin(tilt)
-   const lng=lng0+u*Math.sin(tilt)+v*Math.cos(tilt)
+  for(let i=0;i<ring.length;i+=2){
+   const lat=ring[i], lng=ring[i+1]
    const rotated=rotateVec(latLngToVec(Math.max(-85,Math.min(85,lat)),((lng+540)%360)-180),globeState.rotX,globeState.rotY)
-   if(rotated.z<-0.08)continue
+   if(rotated.z<-0.12){samples.push(null);continue}
    samples.push(projectGlobe(rotated,cx,cy,radius))
   }
-  if(samples.length<4)continue
+  const visible=samples.filter(Boolean)
+  if(visible.length<4)continue
   ctx.beginPath()
-  samples.forEach((p,i)=>{if(i===0)ctx.moveTo(p.x,p.y);else ctx.lineTo(p.x,p.y)})
+  let drawing=false
+  for(const p of samples){
+   if(!p){drawing=false;continue}
+   if(!drawing){ctx.moveTo(p.x,p.y);drawing=true}else ctx.lineTo(p.x,p.y)
+  }
   ctx.closePath()
-  const mid=samples.reduce((a,p)=>({x:a.x+p.x/samples.length,y:a.y+p.y/samples.length}),{x:0,y:0})
-  const span=Math.max(...samples.map(p=>Math.hypot(p.x-mid.x,p.y-mid.y)),radius*0.08)
-  const land=ctx.createRadialGradient(mid.x,mid.y,0,mid.x,mid.y,span*1.15)
-  land.addColorStop(0,'rgba(198,186,132,0.92)')
-  land.addColorStop(0.35,'rgba(136,158,98,0.88)')
-  land.addColorStop(0.72,'rgba(78,118,86,0.78)')
-  land.addColorStop(1,'rgba(42,78,72,0.15)')
-  ctx.fillStyle=land
+  ctx.fillStyle='rgba(150,170,110,0.82)'
   ctx.fill()
-  ctx.strokeStyle='rgba(60,90,70,0.35)'
-  ctx.lineWidth=0.8
+  ctx.strokeStyle='rgba(55,78,58,0.75)'
+  ctx.lineWidth=1.1
   ctx.stroke()
  }
  // Soft cloud wisps
@@ -1592,18 +1579,48 @@ function persistCoords(place,coords){
  try{localStorage.setItem(key,JSON.stringify(items))}catch{}
  return true
 }
+async function coordsFromExpand(place){
+ const url=String(place?.url||'').trim()
+ if(!url||!/maps\.app\.goo\.gl|google\.[^/]+\/maps|goo\.gl\/maps/i.test(url))return ''
+ if(window.PlaceResolve?.lookup){
+  try{
+   const remote=await withTimeout(window.PlaceResolve.lookup('',url),12000)
+   if(remote?.url&&remote.url!==url){
+    place.url=remote.url
+    try{localStorage.setItem(key,JSON.stringify(items))}catch{}
+   }
+   return normalizeCoords(remote?.coords)||coordsFromMapsUrl(remote?.url||'')||''
+  }catch{return ''}
+ }
+ return ''
+}
+async function locatePlace(place){
+ let coords=placeCoords(place)
+ if(coords)return coords
+ coords=await coordsFromExpand(place)
+ if(coords){persistCoords(place,coords);return coords}
+ coords=await geocodeAddress(place.name,place.area,lang)
+ if(coords){persistCoords(place,coords);return coords}
+ return ''
+}
 async function backfillMissingCoords(rows){
- const need=rows.filter(x=>!placeCoords(x)&& (x.name||x.area)&&!geoTried.has(geoQueryKey(x)))
+ const now=Date.now()
+ const need=rows.filter(x=>{
+  if(placeCoords(x)||!(x.name||x.area||x.url))return false
+  const last=geoTried.get(geoQueryKey(x))||0
+  return now-last>=GEO_RETRY_MS
+ })
  if(!need.length||geoBusy)return false
  geoBusy=true
  let changed=false
  try{
   for(const place of need){
    const mark=geoQueryKey(place)
-   geoTried.add(mark)
+   geoTried.set(mark,Date.now())
    $('mapStatus').textContent=tr('定位中 {n} 处',{n:need.length})
-   const coords=await geocodeAddress(place.name,place.area,lang)
-   if(coords&&persistCoords(place,coords))changed=true
+   const before=placeCoords(place)
+   const coords=await locatePlace(place)
+   if(coords&&coords!==before)changed=true
    await new Promise(r=>setTimeout(r,1100))
   }
  }finally{geoBusy=false}
@@ -1686,10 +1703,21 @@ function external(label,url){
  if(!navigator.userAgent.includes('Android')&&!window.webkit?.messageHandlers?.done)a.target='_blank'
  return a
 }
+function placeApiBase(){
+ const meta=document.querySelector('meta[name=place-search],meta[name=place-api]')
+ const value=(meta?.content||DEFAULT_PLACE_API||'').trim()
+ if(/^https?:\/\//i.test(value))return value.replace(/\/$/,'')
+ return ''
+}
+function placesEndpoint(){
+ const remote=placeApiBase()
+ if(remote)return remote+'/api/places'
+ if(document.querySelector('meta[name=place-search]'))return '/api/places'
+ return ''
+}
 function canOnlineReviews(){
- // Native always used to inject PlaceReviews even with an empty SERPAPI_KEY, which made
- // flip auto-load and show “No review snippets yet”. Trust the serpapi meta only.
- return !!document.querySelector('meta[name=place-search]')
+ // Trust place-search meta (local SerpAPI or hosted proxy URL). Native only injects PlaceReviews when a backend exists.
+ return !!(document.querySelector('meta[name=place-search]')||placeApiBase())
 }
 function appendReviewBlock(parent,title,entries,locale){
  if(!entries?.length)return false
@@ -1762,8 +1790,11 @@ function details(x){
      if(window.PlaceReviews?.lookup){
       data=await window.PlaceReviews.lookup({dataId,name:x.name,area:x.area||'',locale})
      }else{
-      const response=await fetch('/api/places',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query,locale,dataId,name:x.name,area:x.area||''}),signal:controller.signal})
-      if(response.ok)data=await response.json()
+      const endpoint=placesEndpoint()
+      if(endpoint){
+       const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query,locale,dataId,name:x.name,area:x.area||''}),signal:controller.signal})
+       if(response.ok)data=await response.json()
+      }
      }
      if(data){
       const maps=data.reviews||[]
@@ -2001,8 +2032,11 @@ async function enrichCreated(place){
    if(window.PlaceReviews?.lookup){
     data=await withTimeout(window.PlaceReviews.lookup({dataId:next.dataId||'',name:next.name,area:next.area||'',locale}),20000)
    }else{
-    const response=await fetch('/api/places',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query,locale,dataId:next.dataId||'',name:next.name,area:next.area||''}),signal:AbortSignal.timeout(20000)})
-    if(response.ok)data=await response.json()
+    const endpoint=placesEndpoint()
+    if(endpoint){
+     const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query,locale,dataId:next.dataId||'',name:next.name,area:next.area||''}),signal:AbortSignal.timeout(20000)})
+     if(response.ok)data=await response.json()
+    }
    }
    if(data){
     if(!next.reviews?.length&&data.reviews?.length)next.reviews=data.reviews.slice(0,5)

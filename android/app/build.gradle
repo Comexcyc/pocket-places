@@ -7,6 +7,9 @@ if (secretsFile.exists()) {
 }
 def serpKey = (secrets.getProperty('SERPAPI_KEY') ?: System.getenv('SERPAPI_KEY') ?: '')
     .replace('\\', '\\\\').replace('"', '\\"')
+def placeApiBase = (secrets.getProperty('PLACE_API_BASE') ?: System.getenv('PLACE_API_BASE') ?: '')
+    .replaceAll('/+$', '')
+    .replace('\\', '\\\\').replace('"', '\\"')
 
 android {
     namespace 'com.comexcyc.pocketplaces'
@@ -18,6 +21,7 @@ android {
         versionCode 1
         versionName '0.1'
         buildConfigField 'String', 'SERPAPI_KEY', "\"${serpKey}\""
+        buildConfigField 'String', 'PLACE_API_BASE', "\"${placeApiBase}\""
     }
     buildFeatures {
         buildConfig true
