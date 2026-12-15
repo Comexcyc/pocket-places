@@ -89,6 +89,10 @@ final class PlaceResolver {
                     if (out.optString("dataId").isEmpty()) out.put("dataId", hit.optString("dataId", ""));
                     if (out.optDouble("rating", 0) == 0) out.put("rating", hit.optDouble("rating", 0));
                     if (out.optString("intro").isEmpty()) out.put("intro", hit.optString("intro", ""));
+                    if (out.optString("coords").isEmpty() && !hit.optString("coords", "").isEmpty()) {
+                        coords = hit.optString("coords");
+                        out.put("coords", coords);
+                    }
                     if (out.optString("source").isEmpty()) out.put("source", "serpapi");
                 }
             }
@@ -107,6 +111,9 @@ final class PlaceResolver {
                     }
                     if (area.isEmpty()) out.put("area", geo.optString("area", ""));
                     if (out.optString("category").isEmpty()) out.put("category", geo.optString("category", ""));
+                    if (out.optString("coords").isEmpty() && !geo.optString("coords", "").isEmpty()) {
+                        out.put("coords", geo.optString("coords"));
+                    }
                     if (out.optString("source").isEmpty()) out.put("source", "nominatim");
                 }
             }
@@ -116,7 +123,6 @@ final class PlaceResolver {
                 && dataId.matches("(?i)0x[0-9a-f]+:0x[0-9a-f]+")) {
                 out.put("reviews", serpReviews(dataId, lang, serpKey));
             }
-            out.remove("coords");
             if (out.optString("source").isEmpty() && !out.optString("url").isEmpty()) out.put("source", "url");
         } catch (Exception ignored) {}
         return out.toString();
@@ -148,13 +154,23 @@ final class PlaceResolver {
                     category.append(types.optString(i));
                 }
             }
+            JSONObject gps = place.optJSONObject("gps_coordinates");
+            String hitCoords = "";
+            if (gps != null) {
+                double lat = gps.optDouble("latitude", gps.optDouble("lat", Double.NaN));
+                double lng = gps.optDouble("longitude", gps.optDouble("lng", gps.optDouble("lon", Double.NaN)));
+                if (!Double.isNaN(lat) && !Double.isNaN(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
+                    hitCoords = lat + "," + lng;
+                }
+            }
             return new JSONObject()
                 .put("name", place.optString("title"))
                 .put("area", place.optString("address", place.optString("complete_address", "")))
                 .put("category", category.toString())
                 .put("dataId", place.optString("data_id", ""))
                 .put("rating", place.optDouble("rating", 0))
-                .put("intro", place.optString("description", ""));
+                .put("intro", place.optString("description", ""))
+                .put("coords", hitCoords);
         } catch (Exception e) {
             return null;
         }
@@ -560,10 +576,15 @@ final class PlaceResolver {
             }
             JSONObject hit = nominatimRequest(endpoint, true);
             if (hit != null) {
+                String hitCoords = coords == null ? "" : coords;
+                String lat = hit.optString("lat", "");
+                String lon = hit.optString("lon", "");
+                if (!lat.isEmpty() && !lon.isEmpty()) hitCoords = lat + "," + lon;
                 return new JSONObject()
                     .put("name", hit.optString("name", name))
                     .put("area", hit.optString("display_name", ""))
-                    .put("category", hit.optString("type", hit.optString("class", "")));
+                    .put("category", hit.optString("type", hit.optString("class", "")))
+                    .put("coords", hitCoords);
             }
         }
         if (coords == null || !coords.matches("^-?\\d+\\.\\d+,-?\\d+\\.\\d+$")) return null;
@@ -579,7 +600,8 @@ final class PlaceResolver {
         return new JSONObject()
             .put("name", hit.optString("name", ""))
             .put("area", area)
-            .put("category", hit.optString("type", hit.optString("class", "")));
+            .put("category", hit.optString("type", hit.optString("class", "")))
+            .put("coords", coords);
     }
 
     private static JSONObject nominatimRequest(String endpoint, boolean expectArray) throws Exception {

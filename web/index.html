@@ -149,15 +149,39 @@ nav button,#tools button{white-space:normal;line-height:1.2}
 @media(max-width:370px){.front i{width:44px;height:42px}.front i svg{width:42px;height:37px}}
 #toast{position:fixed;left:50%;bottom:28px;z-index:40;max-width:min(92vw,420px);padding:12px 16px;border-radius:16px;background:linear-gradient(165deg,#477a65,#235544);color:white;font-size:14px;font-weight:650;box-shadow:0 10px 28px #183b3040;transform:translate(-50%,18px);opacity:0;pointer-events:none;transition:opacity .2s,transform .2s}
 #toast.show{opacity:1;transform:translate(-50%,0)}
+#mode{display:flex;gap:3px;padding:4px;margin:0 0 14px;background:#ece9df;border-radius:4px;box-shadow:inset 0 2px 4px #4e391315}
+#mode button{flex:1;font-size:14px;padding:9px 0;background:none;color:#645e56;border-radius:3px}
+#mode [aria-pressed=true]{background:var(--pine);color:white}
+#browse[hidden],#mapPanel[hidden]{display:none!important}
+#mapPanel{margin:0 calc(-1 * var(--pad)) calc(var(--pad) * -1);padding:0;position:relative}
+#mapBar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 var(--pad) 10px;flex-wrap:wrap}
+#mapBar p{margin:0;font-size:13px;color:#565746;font-weight:540}
+#mapFit{background:#e8eee7;color:var(--pine);font-size:13px;padding:8px 12px}
+#map{height:min(68dvh,560px);min-height:280px;width:100%;border-top:1px solid #948269;border-bottom:1px solid #948269;background:#e7dfd0;touch-action:none;-webkit-user-select:none;user-select:none}
+#map .leaflet-container{font:inherit;background:#e7dfd0}
+#map .leaflet-control-zoom a{border-radius:3px!important;color:var(--ink)!important}
+#map .leaflet-popup-content{margin:10px 12px;font-size:14px;line-height:1.4}
+#map .leaflet-popup-content strong{display:block;font-size:15px;margin-bottom:2px}
+#map .pocket-pin{width:14px;height:14px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);border:2px solid #fffaf0;box-shadow:0 2px 6px #30271e55}
+#mapEmpty{text-align:center;padding:28px 16px;margin:12px var(--pad);border:1px dashed #d9cdbd;background:#ffffff66;border-radius:4px}
+@media(min-width:640px){#mapPanel{margin-left:0;margin-right:0;border-radius:4px;overflow:hidden}#map{border:1px solid #948269;border-radius:4px}#mapBar{margin-left:0;margin-right:0}}
 </style>
 <main>
 <header><div><small>POCKET PLACES</small><h1><span data-copy="口袋好去处">口袋好去处</span></h1><p id="count"></p></div>
 <div class="geometry" aria-hidden="true"><i></i><i></i><i></i><i></i></div></header>
 <div class="search"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg><input type="search" id="search" placeholder="搜店名、街区或收藏理由" data-placeholder="搜店名、街区或收藏理由" aria-label="搜索收藏" data-aria-label="搜索收藏"></div>
+<nav id="mode" aria-label="视图"><button type="button" id="modeList" aria-pressed="true"><span data-copy="列表">列表</span></button><button type="button" id="modeMap" aria-pressed="false"><span data-copy="地图">地图</span></button></nav>
 <nav id="tabs"></nav><div id="groups"></div>
+<section id="browse">
 <div class="row"><h2 id="heading"></h2><div id="tools"><button id="import"><span data-copy="导入">导入</span></button><button id="add"><span data-copy="＋ 收藏地点">＋ 收藏地点</span></button></div></div>
 <div id="list"></div>
 <div id="blank"><p id="hint"></p><button id="demo"><span data-copy="试试 3 个示例地点">试试 3 个示例地点</span></button></div>
+</section>
+<section id="mapPanel" hidden>
+<div id="mapBar"><p id="mapStatus" role="status"></p><button type="button" id="mapFit"><span data-copy="适配全部">适配全部</span></button></div>
+<div id="map" role="application" aria-label="收藏地点地图" data-aria-label="收藏地点地图"></div>
+<div id="mapEmpty" hidden><p id="mapHint"></p></div>
+</section>
 </main>
 <dialog id="batch" aria-labelledby="batchTitle">
 <div class="row"><h2 id="batchTitle"><span data-copy="导入 Google Maps 收藏">导入 Google Maps 收藏</span></h2><button id="cancelBatch" aria-label="取消导入" data-aria-label="取消导入">✕</button></div>
@@ -208,15 +232,37 @@ function splitMapsPlaceLabel(raw=''){
  if(cut<=0)cut=1
  return {name:parts.slice(0,cut).join(', ').trim()||text,area:parts.slice(cut).join(', ').trim()}
 }
+function normalizeCoords(raw=''){
+ const text=String(raw||'').trim()
+ const m=text.match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)(?:\s|,|$)/)
+ if(!m)return ''
+ const lat=Number(m[1]),lng=Number(m[2])
+ if(!Number.isFinite(lat)||!Number.isFinite(lng)||Math.abs(lat)>90||Math.abs(lng)>180)return ''
+ return `${lat},${lng}`
+}
+function coordsFromMapsUrl(raw=''){
+ const text=String(raw||'')
+ const at=text.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/)
+ if(at)return normalizeCoords(at[1]+','+at[2])
+ try{
+  const u=new URL(text.match(/https?:\/\/[^\s<>，。]+/i)?.[0]?.replace(/[.,;!）】]+$/,'')||text)
+  for(const key of ['ll','center','q','query']){
+   const value=u.searchParams.get(key)||''
+   const m=value.match(/(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)/)
+   if(m)return normalizeCoords(m[1]+','+m[2])
+  }
+ }catch{}
+ return ''
+}
 function extract(raw){
  const token=raw.match(/https?:\/\/[^\s<>，。]+/i)?.[0]
- if(!token)return {url:'',name:'',area:''}
+ if(!token)return {url:'',name:'',area:'',coords:''}
  const url=token.replace(/[.,;!）】]+$/,'')
  try{
   const u=new URL(url), h=u.hostname
   const valid=h==='maps.app.goo.gl'||(h==='goo.gl'&&u.pathname.startsWith('/maps/'))||
     (/^(?:(?:www|maps)\.)?google\.(?:com|[a-z]{2}|co\.[a-z]{2}|com\.[a-z]{2})$/.test(h)&&(h.startsWith('maps.')||/^\/maps(\/|$)/.test(u.pathname)))
-  if(!valid||u.username||u.password)return {url:'',name:'',area:''}
+  if(!valid||u.username||u.password)return {url:'',name:'',area:'',coords:''}
   const path=u.pathname.match(/\/maps\/(?:place|search)\/([^/]+)/)?.[1]
   let label=path?decodeMapsLabel(path):decodeMapsLabel(u.searchParams.get('query')||u.searchParams.get('q')||'')
   if(/^(@|[-+]?\d+\.\d+,|place_id:)/.test(label))label=''
@@ -224,12 +270,12 @@ function extract(raw){
   let title=raw.replace(token,'').trim().split(/[\n·]/)[0].replace(/(?:on )?google maps.*$/i,'').trim()
   title=title.replace(/\s*[-–—|·•]\s*Google Maps\s*$/i,'').trim()
   if(/^(?:shared?(?:\s+from|\s+via)?|via google|google maps|check out|sent from)$/i.test(title))title=''
-  return {url,name:split.name||title,area:split.area||''}
- }catch{return {url:'',name:'',area:''}}
+  return {url,name:split.name||title,area:split.area||'',coords:coordsFromMapsUrl(url)}
+ }catch{return {url:'',name:'',area:'',coords:''}}
 }
 function parseShare(raw){
- const {url,name:fromUrl,area:areaFromUrl}=extract(raw)
- if(!url)return {url:'',name:'',area:'',note:'',cat:5}
+ const {url,name:fromUrl,area:areaFromUrl,coords:coordsFromUrl}=extract(raw)
+ if(!url)return {url:'',name:'',area:'',note:'',cat:5,coords:''}
  const token=raw.match(/https?:\/\/[^\s<>，。]+/i)?.[0]||''
  const clutter=/^(?:open(?:s|ing)?(?: now)?|closed|aberto|fechado|abierto|cerrado|get directions|directions|导航|路线|路線|indicar(?:ões)?|cómo llegar|shared?(?:\s+from|\s+via)?|check out|i['’]?m at|veja|mira|分享(?:自|来自)?|sent from|via google|google maps)$/i
  const rating=/[★⭐]|^\s*[\d.,]+\s*(?:\/\s*5)?(?:\s*[\(（].*)?$|\b(?:reviews?|avalia(?:ções)?|opiniones|评价|評分)\b/i
@@ -278,12 +324,12 @@ function parseShare(raw){
   if(bits.length>1&&bits[0].trim()){name=bits.shift().trim();area=bits.join(' · ').trim()}
  }
  const cat=[name,...hints,note].map(classify).find(c=>c!==5)??5
- return {url,name:name||'',area:area||'',note:note||'',cat}
+ return {url,name:name||'',area:area||'',note:note||'',cat,coords:coordsFromUrl||coordsFromMapsUrl(raw)||''}
 }
 function placeFromShare(raw){
  const p=parseShare(raw)
  if(!p.url||!p.name)return null
- return {name:p.name,url:p.url,area:p.area,note:p.note,tags:'',collection:'',cat:p.cat,stage:0,added:Date.now(),dataId:'',rating:0,intro:'',reviews:[]}
+ return {name:p.name,url:p.url,area:p.area,note:p.note,tags:'',collection:'',cat:p.cat,stage:0,added:Date.now(),dataId:'',rating:0,intro:'',reviews:[],coords:p.coords||''}
 }
 function isConsentTitle(raw=''){
  const n=String(raw||'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/\s+/g,' ').trim()
@@ -311,7 +357,8 @@ function mergeResolved(local,remote){
   author:String(r.author||''),date:String(r.date||''),rating:Number(r.rating)||0,
   text:String(r.text||'').trim(),original:String(r.original||'').trim()
  })).slice(0,5):[]
- return {name,url,area,note,tags:'',collection:'',cat,stage:0,added:Date.now(),dataId,rating,intro,reviews}
+ const coords=normalizeCoords(remote?.coords)||coordsFromMapsUrl(url)||normalizeCoords(local.coords)||''
+ return {name,url,area,note,tags:'',collection:'',cat,stage:0,added:Date.now(),dataId,rating,intro,reviews,coords}
 }
 function csvRows(text){
  const rows=[]
@@ -341,7 +388,7 @@ function importPlaces(text,collection,seen){
  let duplicates=0,skipped=0
  for(const r of rows.slice(start+1)){
   const read=(...names)=>r[columns.findIndex(c=>names.includes(c))]||''
-  const {name:guess,url}=extract(read(...urls))
+  const {name:guess,url,coords}=extract(read(...urls))
   const name=read('title','name','标题','名称','標題','名稱','título','nome')||guess
   if(!url||!name){skipped++;continue}
   if(seen.has(url)){duplicates++;continue}
@@ -350,8 +397,8 @@ function importPlaces(text,collection,seen){
   const tags=read('tags','标签','標籤','etiquetas')
   const cat=[name,tags,collection,note].map(classify).find(c=>c!==5)??5
   seen.add(url)
-  added.push({name,url,area,note,tags,collection,cat,stage:0,added:Date.now()})
- }
+  added.push({name,url,area,note,tags,collection,cat,stage:0,added:Date.now(),coords:coords||coordsFromMapsUrl(url)||''})
+}
  return {added,duplicates,skipped}
 }
 const guides={
@@ -923,6 +970,56 @@ const words={
   "Latest reviews unavailable. ",
   "Avaliações recentes indisponíveis. ",
   "Reseñas recientes no disponibles. "
+ ],
+ "列表": [
+  "List",
+  "Lista",
+  "Lista"
+ ],
+ "地图": [
+  "Map",
+  "Mapa",
+  "Mapa"
+ ],
+ "适配全部": [
+  "Fit all",
+  "Ajustar",
+  "Ajustar"
+ ],
+ "收藏地点地图": [
+  "Saved places map",
+  "Mapa dos locais",
+  "Mapa de lugares"
+ ],
+ "地图上 {n} 处 · 另有 {m} 处无坐标": [
+  "{n} on map · {m} without coords",
+  "{n} no mapa · {m} sem coordenadas",
+  "{n} en el mapa · {m} sin coordenadas"
+ ],
+ "地图上 {n} 处": [
+  "{n} on map",
+  "{n} no mapa",
+  "{n} en el mapa"
+ ],
+ "还没有可显示的坐标。收藏含 @纬度,经度 的地图链接，或从分享解析补全。": [
+  "No coordinates yet. Save a Maps link with @lat,lng, or resolve a share to fill them in.",
+  "Ainda sem coordenadas. Guarde uma ligação com @lat,lng ou resolva uma partilha.",
+  "Aún no hay coordenadas. Guarda un enlace con @lat,lng o resuelve un compartido."
+ ],
+ "打开详情": [
+  "Open details",
+  "Abrir detalhes",
+  "Abrir detalle"
+ ],
+ "正在加载地图…": [
+  "Loading map…",
+  "A carregar mapa…",
+  "Cargando mapa…"
+ ],
+ "无法加载地图库，请检查网络后重试。": [
+  "Couldn’t load the map. Check the network and try again.",
+  "Não foi possível carregar o mapa. Verifique a rede e tente de novo.",
+  "No se pudo cargar el mapa. Comprueba la red e inténtalo de nuevo."
  ]
 }
 const tr=(s,vars={})=>(lang==='zh'?s:words[s]?.[({en:0,pt:1,es:2})[lang]??0]||s).replace(/\{(\w+)\}/g,(m,k)=>vars[k]??m)
@@ -933,9 +1030,46 @@ document.querySelectorAll('[data-copy],[data-placeholder],[data-aria-label]').fo
  for(const attr of ['placeholder','aria-label'])if(el.hasAttribute('data-'+attr))el.setAttribute(attr,tr(el.getAttribute('data-'+attr)))
 })
 const states=[tr('想去'),tr('去过'),tr('想再去')]
-let items=[],group=-1,stage=-1,editing=null,auto=true,inbox=[],active=null
+let items=[],group=-1,stage=-1,editing=null,auto=true,inbox=[],active=null,view='list'
 const key='pocket.v1'
+const demoCoords={
+ Manteigaria:'38.71075,-9.14412',
+ 'Time Out Market':'38.70705,-9.14568',
+ 'Jardim da Estrela':'38.71495,-9.15905'
+}
+let map=null,heatLayer=null,markerLayer=null,mapReady=false,mapLoading=null
 function node(tag,text){const el=document.createElement(tag);el.textContent=text;return el}
+function loadMapLibs(){
+ if(typeof L!=='undefined')return Promise.resolve()
+ if(mapLoading)return mapLoading
+ mapLoading=new Promise((resolve,reject)=>{
+  if(!document.querySelector('link[data-pocket-leaflet]')){
+   const css=document.createElement('link')
+   css.rel='stylesheet'
+   css.href='https://unpkg.com/leaflet@1.9.4/dist/leaflet.css'
+   css.integrity='sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY='
+   css.crossOrigin=''
+   css.dataset.pocketLeaflet='1'
+   document.head.appendChild(css)
+  }
+  const leaflet=document.createElement('script')
+  leaflet.src='https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'
+  leaflet.integrity='sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo='
+  leaflet.crossOrigin=''
+  leaflet.onerror=()=>reject(new Error('leaflet'))
+  leaflet.onload=()=>{
+   if(typeof L.heatLayer==='function'){resolve();return}
+   const heat=document.createElement('script')
+   heat.src='https://unpkg.com/leaflet.heat@0.2.0/dist/leaflet-heat.js'
+   heat.crossOrigin=''
+   heat.onload=()=>resolve()
+   heat.onerror=()=>resolve()
+   document.head.appendChild(heat)
+  }
+  document.head.appendChild(leaflet)
+ })
+ return mapLoading
+}
 const categoryDrawings={
  plate: `<path d="M12 12v11q0 3 3 4v19m3-34v10q0 4-3 5m0-16v11M51 12q-5 5-5 17h5v17" fill="none" stroke="#80523c" stroke-width="2.4" stroke-linecap="round"/><ellipse cx="32" cy="31" rx="14" ry="15" fill="#b99577"/><circle cx="32" cy="29" r="14" fill="url(#COLOR)"/><circle cx="32" cy="29" r="9" fill="#f3d9b8" stroke="#c49b78"/><path d="M22 24q3-6 10-7" fill="none" stroke="#fffae9" stroke-width="2" stroke-linecap="round"/>`,
  coffee: `<ellipse cx="31" cy="44" rx="23" ry="6" fill="#c49170"/><ellipse cx="31" cy="42" rx="23" ry="6" fill="#f9ddb8"/><path d="M44 23h5c9 0 7 12-6 13" fill="none" stroke="#925041" stroke-width="5"/><path d="M14 22h32l-3 15q-3 8-13 8t-13-8z" fill="url(#COLOR)"/><ellipse cx="30" cy="22" rx="16" ry="5.5" fill="#ffe2c4"/><ellipse cx="30" cy="22" rx="12.5" ry="3.3" fill="#573627"/><path d="M25 14c-6-4 4-5 0-10m11 10c-6-4 4-5 0-10" fill="none" stroke="#947055" stroke-width="1.5" stroke-linecap="round"/>`,
@@ -962,6 +1096,110 @@ function filters(id,labels,current,choose){
   return el
  }))
 }
+function placeCoords(x){
+ return normalizeCoords(x?.coords)||coordsFromMapsUrl(x?.url||'')||normalizeCoords(demoCoords[x?.name])||''
+}
+function filteredRows(){
+ const q=$('search').value.toLowerCase().trim()
+ const matches=items.filter(x=>(stage<0||stage===x.stage)&&[x.name,x.area,x.note,x.collection,x.tags].join(' ').toLowerCase().includes(q))
+ return matches.filter(x=>group<0||x.cat===group)
+}
+function setView(next){
+ view=next==='map'?'map':'list'
+ $('modeList').setAttribute('aria-pressed',view==='list')
+ $('modeMap').setAttribute('aria-pressed',view==='map')
+ $('browse').hidden=view!=='list'
+ $('mapPanel').hidden=view!=='map'
+ if(view==='map'){
+  void openMap()
+ }else if(map){
+  queueMicrotask(()=>map.invalidateSize())
+ }
+}
+async function openMap(){
+ $('mapStatus').textContent=tr('正在加载地图…')
+ try{
+  await loadMapLibs()
+  ensureMap()
+  syncMap(true)
+ }catch{
+  $('mapEmpty').hidden=false
+  $('mapHint').textContent=tr('无法加载地图库，请检查网络后重试。')
+  $('mapStatus').textContent=tr('无法加载地图库，请检查网络后重试。')
+ }
+}
+function ensureMap(){
+ if(map){mapReady=true;return}
+ if(typeof L==='undefined'){mapReady=false;return}
+ map=L.map('map',{zoomControl:true,attributionControl:true,maxZoom:18})
+ L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{
+  maxZoom:19,
+  attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+ }).addTo(map)
+ markerLayer=L.layerGroup().addTo(map)
+ map.setView([20,0],2)
+ mapReady=true
+ map.on('moveend zoomend',()=>{
+  $('map').dataset.zoom=String(map.getZoom())
+ })
+}
+function syncMap(fit=false){
+ if(view!=='map')return
+ ensureMap()
+ if(!mapReady){
+  $('mapStatus').textContent=tr('还没有可显示的坐标。收藏含 @纬度,经度 的地图链接，或从分享解析补全。')
+  $('mapEmpty').hidden=false
+  $('mapHint').textContent=tr('还没有可显示的坐标。收藏含 @纬度,经度 的地图链接，或从分享解析补全。')
+  return
+ }
+ const rows=filteredRows()
+ const pinned=rows.map(x=>{
+  const coords=placeCoords(x)
+  if(!coords)return null
+  const [lat,lng]=coords.split(',').map(Number)
+  return {x,lat,lng,coords}
+ }).filter(Boolean)
+ const missing=rows.length-pinned.length
+ $('mapStatus').textContent=pinned.length
+  ?(missing?tr('地图上 {n} 处 · 另有 {m} 处无坐标',{n:pinned.length,m:missing}):tr('地图上 {n} 处',{n:pinned.length}))
+  :tr('还没有可显示的坐标。收藏含 @纬度,经度 的地图链接，或从分享解析补全。')
+ $('mapEmpty').hidden=!!pinned.length
+ $('mapHint').textContent=tr('还没有可显示的坐标。收藏含 @纬度,经度 的地图链接，或从分享解析补全。')
+ if(heatLayer){map.removeLayer(heatLayer);heatLayer=null}
+ markerLayer.clearLayers()
+ if(!pinned.length){
+  map.setView([20,0],2)
+  queueMicrotask(()=>map.invalidateSize())
+  return
+ }
+ const heat=pinned.map(({lat,lng})=>([lat,lng,1]))
+ if(typeof L.heatLayer==='function'){
+  heatLayer=L.heatLayer(heat,{radius:28,blur:22,maxZoom:16,minOpacity:.35,gradient:{.2:'#f6e8cd',.45:'#e8c16c',.7:'#a94331',1:'#243e52'}}).addTo(map)
+ }
+ for(const point of pinned){
+  const tint=categories[point.x.cat]?.[2]||'#a94331'
+  const icon=L.divIcon({className:'',html:`<div class="pocket-pin" style="background:${tint}"></div>`,iconSize:[14,14],iconAnchor:[7,14],popupAnchor:[0,-12]})
+  const marker=L.marker([point.lat,point.lng],{icon,title:point.x.name})
+  const wrap=document.createElement('div')
+  wrap.append(node('strong',point.x.name))
+  if(point.x.area)wrap.append(node('span',point.x.area))
+  const open=node('button',tr('打开详情'))
+  open.type='button'
+  open.style.cssText='display:block;margin-top:8px;width:100%;background:var(--pine);color:white;padding:8px'
+  open.onclick=()=>{setView('list');const card=[...$('list').children].find(el=>el.querySelector('strong')?.textContent===point.x.name);card?.querySelector('.front')?.click()}
+  wrap.append(open)
+  marker.bindPopup(wrap)
+  markerLayer.addLayer(marker)
+ }
+ queueMicrotask(()=>{
+  map.invalidateSize()
+  if(fit||!map._pocketFitted){
+   const bounds=L.latLngBounds(pinned.map(p=>[p.lat,p.lng]))
+   map.fitBounds(bounds.pad(pinned.length===1?0.35:0.18),{maxZoom:14,animate:!matchMedia('(prefers-reduced-motion: reduce)').matches})
+   map._pocketFitted=true
+  }
+ })
+}
 function render(){
  $('count').textContent=items.length?tr('已收藏 {n} 处 · {m} 处想去',{n:items.length,m:items.filter(x=>x.stage===0).length}):tr('把喜欢的地方，装进口袋。')
  const q=$('search').value.toLowerCase().trim()
@@ -981,6 +1219,14 @@ function render(){
  $('demo').hidden=!!items.length
  $('hint').textContent=items.length?tr('没有匹配的地点，换个分类或关键词吧。'):tr('点「＋ 收藏地点」，贴入 Google Maps 链接。')
  $('list').replaceChildren(...rows.map(placeCard))
+ $('modeList').setAttribute('aria-pressed',view==='list')
+ $('modeMap').setAttribute('aria-pressed',view==='map')
+ $('browse').hidden=view!=='list'
+ $('mapPanel').hidden=view!=='map'
+ if(view==='map'){
+  if(map)map._pocketFitted=false
+  void openMap()
+ }
 }
 function external(label,url){
  const a=node('a',label+' ↗')
@@ -1310,13 +1556,14 @@ async function ingestShare(text){
 function commit(next){
  try{localStorage.setItem(key,JSON.stringify(next))}
  catch{alert(tr('无法写入本机存储，请检查可用空间。'));return false}
- items=next;group=stage=-1;$('search').value='';render();return true
+ items=next;group=stage=-1;$('search').value='';if(map)map._pocketFitted=false;render();return true
 }
 $('form').onsubmit=e=>{
  e.preventDefault()
- const name=$('name').value.trim(),url=extract($('link').value).url
+ const name=$('name').value.trim(),parsed=extract($('link').value),url=parsed.url
  if(!name)return alert(tr('请填写地点名称'))
- const x={...(editing||{added:Date.now()}),name,url,cat:$('cat').selectedIndex,stage:$('status').selectedIndex,area:$('area').value.trim(),note:$('note').value.trim()}
+ const coords=normalizeCoords(editing?.coords)||parsed.coords||coordsFromMapsUrl(url)||''
+ const x={...(editing||{added:Date.now()}),name,url,cat:$('cat').selectedIndex,stage:$('status').selectedIndex,area:$('area').value.trim(),note:$('note').value.trim(),coords}
  if(url&&items.some(y=>y!==editing&&y.url===url))return alert(tr('这个链接已经收藏过啦'))
  if(commit([x,...items.filter(y=>y!==editing)]))$('sheet').close()
 }
@@ -1327,7 +1574,10 @@ $('link').oninput=parseLink
 $('name').oninput=()=>{if(auto)$('cat').selectedIndex=classify($('name').value)}
 $('cat').onchange=()=>auto=false
 $('search').oninput=render
-$('demo').onclick=()=>commit([['Manteigaria',2,2,'趁热吃蛋挞'],['Time Out Market',0,0,'周末约朋友一起吃'],['Jardim da Estrela',3,1,'带本书来晒太阳']].map(([name,cat,stage,note])=>({name,cat,stage,note:'示例 · '+note,url:'',area:'Lisboa'})))
+$('modeList').onclick=()=>setView('list')
+$('modeMap').onclick=()=>setView('map')
+$('mapFit').onclick=()=>{if(map){map._pocketFitted=false;syncMap(true)}}
+$('demo').onclick=()=>commit([['Manteigaria',2,2,'趁热吃蛋挞'],['Time Out Market',0,0,'周末约朋友一起吃'],['Jardim da Estrela',3,1,'带本书来晒太阳']].map(([name,cat,stage,note])=>({name,cat,stage,note:'示例 · '+note,url:'',area:'Lisboa',coords:demoCoords[name]||''})))
 categories.forEach(c=>$('cat').add(new Option(tr(c[1]))))
 states.forEach(s=>$('status').add(new Option(s)))
 let pendingImport=[],revision=0
@@ -1382,8 +1632,10 @@ $('sheet').onclose=()=>finishShare()
 try{
  items=JSON.parse(localStorage.getItem(key)||'[]')
  if(!Array.isArray(items))throw Error('bad store')
- items=items.filter(x=>x&&typeof x==='object').map(x=>({
-  name:String(x.name||''),url:String(x.url||''),area:String(x.area||''),note:String(x.note||''),
+ items=items.filter(x=>x&&typeof x==='object').map(x=>{
+  const url=String(x.url||'')
+  return {
+  name:String(x.name||''),url,area:String(x.area||''),note:String(x.note||''),
   tags:String(x.tags||''),collection:String(x.collection||''),
   cat:Number.isInteger(x.cat)?x.cat:5,stage:Number.isInteger(x.stage)?x.stage:0,
   added:Number(x.added)||Date.now(),
@@ -1391,8 +1643,9 @@ try{
   reviews:Array.isArray(x.reviews)?x.reviews.filter(r=>r&&r.text).map(r=>({
    author:String(r.author||''),date:String(r.date||''),rating:Number(r.rating)||0,
    text:String(r.text||''),original:String(r.original||'')
-  })).slice(0,5):[]
- }))
+  })).slice(0,5):[],
+  coords:normalizeCoords(x.coords)||coordsFromMapsUrl(url)||normalizeCoords(demoCoords[String(x.name||'')])||''
+ }})
  render()
 }catch{items=[];try{localStorage.removeItem(key)}catch{}alert(tr('无法读取收藏，请检查本机存储。'));render()}
 </script>

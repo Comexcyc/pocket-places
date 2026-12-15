@@ -3,7 +3,7 @@ const assert=require('node:assert/strict')
 const html=require('node:fs').readFileSync(__dirname+'/../web/index.html','utf8')
 const scripts=[...html.matchAll(/<script[^>]*>([^]*?)<\/script>/g)]
 scripts.forEach(s=>new Function(s[1]))
-const {classify,extract,parseShare,placeFromShare,mergeResolved}=new Function(scripts[0][1]+';return {classify,extract,parseShare,placeFromShare,mergeResolved}')()
+const {classify,extract,parseShare,placeFromShare,mergeResolved,coordsFromMapsUrl,normalizeCoords}=new Function(scripts[0][1]+';return {classify,extract,parseShare,placeFromShare,mergeResolved,coordsFromMapsUrl,normalizeCoords}')()
 const short='https://maps.app.goo.gl/xyz'
 for(const [raw,name,cat] of [
  [short,'',5],['Cafe Rio · Lisboa\n'+short,'Cafe Rio',1],
@@ -209,6 +209,20 @@ test('mergeResolved keeps reviews, intro, rating and dataId from resolve',()=>{
  assert.equal(place.intro,'Neighborhood cafe')
  assert.equal(place.reviews.length,1)
  assert.equal(place.reviews[0].text,'Lovely')
+})
+test('coordsFromMapsUrl reads @lat,lng and query params',()=>{
+ assert.equal(coordsFromMapsUrl('https://www.google.com/maps/place/Cafe/@38.72,-9.14,17z'),'38.72,-9.14')
+ assert.equal(coordsFromMapsUrl('https://maps.google.com/?ll=40.71,-74.00'),'40.71,-74')
+ assert.equal(normalizeCoords('91,0'),'')
+ assert.equal(extract('https://www.google.com/maps/place/Sushi+Bar/@38.72,-9.14,17z').coords,'38.72,-9.14')
+})
+test('mergeResolved and parseShare persist coords from URL or resolve',()=>{
+ const local=parseShare('https://www.google.com/maps/place/Cafe+Rio/@38.71,-9.14,17z')
+ assert.equal(local.coords,'38.71,-9.14')
+ const fromRemote=mergeResolved(parseShare(short),{url:short,name:'Cafe Rio',area:'Lisboa',coords:'38.7101,-9.1422'})
+ assert.equal(fromRemote.coords,'38.7101,-9.1422')
+ const fromUrl=mergeResolved(parseShare(short),{url:'https://www.google.com/maps/place/Cafe/@41.15,-8.61,17z',name:'Cafe',area:'Porto'})
+ assert.equal(fromUrl.coords,'41.15,-8.61')
 })
 const {importPlaces}=new Function(scripts[0][1]+';return {importPlaces}')()
 test('CSV with description, multiline notes, escaped quotes, tags and repeated imports',()=>{
