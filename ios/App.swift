@@ -1,5 +1,6 @@
 import UIKit
 import WebKit
+import CoreLocation
 
 @main
 final class App: UIResponder, UIApplicationDelegate {
@@ -11,7 +12,7 @@ final class App: UIResponder, UIApplicationDelegate {
     }
 }
 
-final class PocketScene: UIResponder, UIWindowSceneDelegate, WKNavigationDelegate, WKScriptMessageHandler, WKUIDelegate {
+final class PocketScene: UIResponder, UIWindowSceneDelegate, WKNavigationDelegate, WKScriptMessageHandler, WKUIDelegate, CLLocationManagerDelegate {
     var window: UIWindow?
     let web = WKWebView()
     let dir = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.com.comexcyc.pocketplaces")
@@ -20,7 +21,7 @@ final class PocketScene: UIResponder, UIWindowSceneDelegate, WKNavigationDelegat
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
         guard let scene = scene as? UIWindowScene else { return }
-        let paper = UIColor(red: 245 / 255, green: 235 / 255, blue: 216 / 255, alpha: 1)
+        let paper = UIColor(red: 249 / 255, green: 246 / 255, blue: 238 / 255, alpha: 1)
         let root = UIViewController()
         root.view.backgroundColor = paper
         web.navigationDelegate = self
@@ -106,6 +107,7 @@ final class PocketScene: UIResponder, UIWindowSceneDelegate, WKNavigationDelegat
         web.configuration.userContentController.addUserScript(
             WKUserScript(source: bridge, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         web.configuration.userContentController.add(self, name: "reviewSettings")
+        web.configuration.userContentController.add(self, name: "nearbyLocation")
         web.configuration.userContentController.add(self, name: "done")
         web.configuration.userContentController.add(self, name: "placeResolve")
         web.configuration.userContentController.add(self, name: "placeReviews")
@@ -229,7 +231,87 @@ final class PocketScene: UIResponder, UIWindowSceneDelegate, WKNavigationDelegat
             arguments: ["enabled": !AppSecrets.serpAPIKey.isEmpty, "text": text], in: nil, in: .page, completionHandler: nil)
     }
 
+    // Start a single fix only in response to the Nearby button. Never retain a location.
+    private var locator: CLLocationManager?
+    private var locationRequest: Int?
+    private var locating = false
+    private var locationTimeout: Task<Void, Never>?
+
+    private func requestPosition(_ id: Int) {
+        locationTimeout?.cancel()
+        locator?.delegate = nil
+        locator?.stopUpdatingLocation()
+        let manager = CLLocationManager()
+        locator = manager
+        locationRequest = id
+        locating = false
+        manager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
+        manager.delegate = self
+        locationTimeout = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 40_000_000_000)
+            if !Task.isCancelled { self?.finishPosition(error: "timeout") }
+        }
+        if manager.authorizationStatus == .notDetermined {
+            manager.requestWhenInUseAuthorization()
+        } else {
+            locationManagerDidChangeAuthorization(manager)
+        }
+    }
+
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        guard manager === locator else { return }
+        switch manager.authorizationStatus {
+        case .authorizedAlways, .authorizedWhenInUse:
+            if !locating {
+                locating = true
+                manager.requestLocation()
+            }
+        case .denied, .restricted:
+            finishPosition(error: "denied")
+        case .notDetermined:
+            break
+        @unknown default:
+            finishPosition(error: "unavailable")
+        }
+    }
+
+    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard manager === locator else { return }
+        guard let fix = locations.last, fix.horizontalAccuracy >= 0,
+              CLLocationCoordinate2DIsValid(fix.coordinate),
+              abs(fix.timestamp.timeIntervalSinceNow) < 120 else {
+            finishPosition(error: "unavailable")
+            return
+        }
+        finishPosition(fix)
+    }
+
+    func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        guard manager === locator else { return }
+        finishPosition(error: (error as? CLError)?.code == .denied ? "denied" : "unavailable")
+    }
+
+    private func finishPosition(_ fix: CLLocation? = nil, error: String = "") {
+        guard let id = locationRequest else { return }
+        locationTimeout?.cancel()
+        locationTimeout = nil
+        locator?.delegate = nil
+        locator?.stopUpdatingLocation()
+        locator = nil
+        locationRequest = nil
+        web.callAsyncJavaScript("window.nearbyResult(id,lat,lng,accuracy,error)",
+            arguments: ["id": id, "lat": fix?.coordinate.latitude ?? 0,
+                        "lng": fix?.coordinate.longitude ?? 0, "accuracy": fix?.horizontalAccuracy ?? 0,
+                        "error": error], in: nil, in: .page, completionHandler: nil)
+    }
+
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        if message.name == "nearbyLocation" {
+            guard message.frameInfo.isMainFrame, web.url?.isFileURL == true,
+                  let id = message.body as? Int else { return }
+            requestPosition(id)
+            return
+        }
         if message.name == "reviewSettings" {
             guard message.frameInfo.isMainFrame, message.frameInfo.request.url?.isFileURL == true else { return }
             configureReviews()

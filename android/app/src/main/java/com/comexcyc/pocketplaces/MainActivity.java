@@ -1,6 +1,11 @@
 package com.comexcyc.pocketplaces;
 
 import android.app.Activity;
+import android.Manifest;
+import android.content.pm.PackageManager;
+import android.location.Location;
+import android.location.LocationListener;
+import android.location.LocationManager;
 import com.google.mlkit.vision.common.InputImage;
 import com.google.mlkit.vision.text.TextRecognition;
 import com.google.mlkit.vision.text.TextRecognizer;
@@ -29,13 +34,88 @@ public class MainActivity extends Activity {
         chooser.onReceiveValue(files);
         chooser = null;
     }
+    private static final int REQUEST_NEARBY = 74;
+    private int nearbyId;
+    private LocationListener locationListener;
+    private final Runnable locationTimeout = () -> finishPosition(null, "unavailable");
+
+    private boolean canLocate() {
+        return checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void locate(int id) {
+        if (isDestroyed() || !"file:///android_asset/index.html".equals(view.getUrl())) return;
+        stopLocation();
+        nearbyId = id;
+        if (canLocate()) {
+            requestPosition();
+        } else {
+            requestPermissions(new String[]{Manifest.permission.ACCESS_COARSE_LOCATION,
+                Manifest.permission.ACCESS_FINE_LOCATION}, REQUEST_NEARBY);
+        }
+    }
+
+    @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] grants) {
+        super.onRequestPermissionsResult(code, permissions, grants);
+        if (code != REQUEST_NEARBY || nearbyId == 0) return;
+        if (canLocate()) requestPosition();
+        else finishPosition(null, "denied");
+    }
+
+    @SuppressWarnings("deprecation")
+    private void requestPosition() {
+        LocationManager manager = getSystemService(LocationManager.class);
+        locationListener = new LocationListener() {
+            @Override public void onLocationChanged(Location fix) {
+                if (locationListener == this) finishPosition(fix, "");
+            }
+            @Override public void onStatusChanged(String provider, int status, Bundle extras) {}
+            @Override public void onProviderDisabled(String provider) {}
+            @Override public void onProviderEnabled(String provider) {}
+        };
+        try {
+            boolean fine = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+            String provider = manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
+                ? LocationManager.NETWORK_PROVIDER : fine && manager.isProviderEnabled(LocationManager.GPS_PROVIDER)
+                ? LocationManager.GPS_PROVIDER : null;
+            if (provider == null) { finishPosition(null, "unavailable"); return; }
+            manager.requestSingleUpdate(provider, locationListener, getMainLooper());
+            view.postDelayed(locationTimeout, 16000);
+        } catch (SecurityException | IllegalArgumentException e) {
+            finishPosition(null, "unavailable");
+        }
+    }
+
+    private void stopLocation() {
+        view.removeCallbacks(locationTimeout);
+        if (locationListener != null) {
+            getSystemService(LocationManager.class).removeUpdates(locationListener);
+            locationListener = null;
+        }
+        nearbyId = 0;
+    }
+
+    private void finishPosition(Location fix, String error) {
+        int id = nearbyId;
+        stopLocation();
+        if (id == 0 || isDestroyed() || !"file:///android_asset/index.html".equals(view.getUrl())) return;
+        String values = fix == null ? "null,null,null" :
+            fix.getLatitude() + "," + fix.getLongitude() + "," + fix.getAccuracy();
+        view.evaluateJavascript("window.nearbyResult(" + id + "," + values + "," + JSONObject.quote(error) + ")", null);
+    }
+
+    @Override protected void onDestroy() {
+        stopLocation();
+        super.onDestroy();
+    }
+
     private boolean ready;
     private boolean bridgeReady;
     private final ArrayDeque<String> pending = new ArrayDeque<>();
 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
-        final int paper = 0xFFF5EBD8;
+        final int paper = 0xFFF9F6EE;
         view = new WebView(this);
         view.setBackgroundColor(paper);
         view.setOverScrollMode(android.view.View.OVER_SCROLL_NEVER);
@@ -61,6 +141,11 @@ public class MainActivity extends Activity {
                 return getResources().getConfiguration().getLocales().get(0).toLanguageTag();
             }
         }, "DeviceLocale");
+        view.addJavascriptInterface(new Object() {
+            @JavascriptInterface public void locate(int id) {
+                runOnUiThread(() -> MainActivity.this.locate(id));
+            }
+        }, "NearbyLocation");
         view.addJavascriptInterface(new Object() {
             @JavascriptInterface public void lookup(String id, String text, String url) {
                 final String lang = getResources().getConfiguration().getLocales().get(0).toLanguageTag();
