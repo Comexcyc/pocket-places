@@ -606,8 +606,8 @@ export function localApp(key,reviewsKey){
    for await(const part of req){body+=part;if(body.length>limit){send(413);return null}}
    return JSON.parse(body)
   }
-  if(req.method==='GET'&&req.url==='/cities.js')return send(200,readFileSync(new URL('./web/cities.js',import.meta.url)),'text/javascript')
-  if(req.method==='GET'&&req.url==='/atlas.js')return send(200,readFileSync(new URL('./web/atlas.js',import.meta.url)),'text/javascript')
+  const assets={'/cities.js':'text/javascript','/atlas.js':'text/javascript','/today.js':'text/javascript','/today.css':'text/css','/daytrip.svg':'image/svg+xml'}
+  if(req.method==='GET'&&Object.hasOwn(assets,req.url))return send(200,readFileSync(new URL('./web'+req.url,import.meta.url)),assets[req.url])
   if(req.method==='GET'&&req.url==='/'){
    const tags=['<meta name="place-resolve" content="1">']
    if(reviewsKey)tags.push('<meta name="place-search" content="serpapi">')

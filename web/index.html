@@ -200,14 +200,62 @@ header{padding-top:calc(14px + var(--safe-t));padding-bottom:37px}
 #atlasStrip button{background:#fffaf0;color:var(--pine);border:1px solid #c5b395;font-size:14px;padding:9px 13px;border-radius:20px}
 #atlasStrip span{margin-left:9px;color:#aa452d;font-weight:750}
 </style>
+<link rel="stylesheet" href="today.css">
 <main>
-<header><div><small>POCKET PLACES</small><h1><span data-copy="口袋好去处">口袋好去处</span></h1><p id="count"></p></div>
-<div class="geometry" aria-hidden="true"><i></i><i></i><i></i><i></i></div></header>
+<header>
+ <div class="wordmark"><svg aria-hidden="true" width="29" height="29" viewBox="0 0 32 32">
+ <path fill="#c95233" d="M1 16A15 15 0 0 1 16 1v15Z"/><circle fill="#233e50" cx="24" cy="8" r="7.5"/>
+ <path fill="#e9ad46" d="M1 17h15v14A15 15 0 0 1 1 17"/><path fill="#447368" d="M17 17h14v14Z"/></svg>Pocket Places</div>
+ <button id="todayAdd" aria-label="Add" data-aria-label="添加地点"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+</header>
+<section id="today">
+ <div class="row titleRow">
+  <h1 data-copy="今天去哪儿？"></h1>
+  <button class="tune" id="pickFilters"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3m6 0h9M3 17h9m6 0h3"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg><span data-copy="挑一挑"></span></button>
+ </div>
+ <div class="postcard">
+  <button id="heroContent">
+   <img src="daytrip.svg" alt="" width="760" height="310">
+   <span id="heroCopy" aria-live="polite">
+    <span class="heroTop"><strong id="heroTitle"></strong><span id="heroTag"></span></span>
+    <span id="heroMeta"></span><span id="heroNote"></span>
+   </span>
+  </button>
+  <div class="heroButtons">
+   <button id="shuffle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h3c4 0 8 12 12 12h3m-3-3 3 3-3 3M3 18h3c1 0 2.5-1 4-3m4-6c2-3 3-3 5-3h2m-3-3 3 3-3 3"/></svg><span data-copy="换一个"></span></button>
+   <a id="heroMap"><span data-copy="去这里"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg></a>
+   <button id="tryDemo" data-copy="试试 3 个示例地点"></button>
+   <button id="heroAction"></button>
+  </div>
+ </div>
+ <section id="nearSection">
+  <div class="row sectionHeading"><div class="nearHead"><h2 data-copy="附近收藏"></h2>
+   <button id="locateAgain" aria-label="Refresh" data-aria-label="更新位置" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 1 0-1.4 7M20 4v6h-6"/></svg></button>
+  </div><button class="minor" id="nearToggle" data-copy="查看全部"></button></div>
+  <div id="nearPrompt">
+   <div class="locationArt" aria-hidden="true"><svg viewBox="0 0 90 80">
+    <path fill="#f0c482" d="M9 28 31 21 54 29 78 22 87 62 57 71 32 63 2 70Z"/>
+    <path fill="#96b8a2" d="M31 21 54 29 57 71 32 63Z"/><path fill="#e5a96d" d="m54 29 24-7 9 40-30 9Z"/>
+    <path stroke="#fff2cd" stroke-width="4" d="m8 36 25 14 22-4 18-18M18 64l9-17m16 0 12 12 26-9"/>
+    <ellipse cx="46" cy="54" fill="#553827" opacity=".22" rx="12" ry="3"/>
+    <path fill="#c74d34" d="M46 54C43 51 27 34 27 22a19 19 0 0 1 38 0c0 12-16 29-19 32Z"/><circle cx="46" cy="22" fill="#fff3db" r="8"/>
+   </svg></div>
+   <div><p id="nearStatus" role="status"></p><div class="locationActions"><button id="locate"><span id="locateText"></span></button><button id="manualCity" data-copy="按城市查找"></button></div></div>
+  </div>
+  <p id="nearCaption"></p><div id="nearRows" class="rowList"></div><button id="fixCoords" class="minor"></button>
+ </section>
+ <section id="recentSection">
+  <div class="row sectionHeading"><h2 data-copy="最近收藏"></h2><button class="minor" id="allSaved" data-copy="查看全部"></button></div>
+  <div id="recentRows" class="rowList"></div>
+ </section>
+</section>
+<section id="collectionControls" hidden>
+<div class="titleRow"><h1 id="viewTitle"></h1><p id="count"></p></div>
 <div class="search"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg><input type="search" id="search" placeholder="搜店名、街区或收藏理由" data-placeholder="搜店名、街区或收藏理由" aria-label="搜索收藏" data-aria-label="搜索收藏"></div>
-<nav id="mode" aria-label="视图"><button type="button" id="modeList" aria-pressed="true"><span data-copy="列表">列表</span></button><button type="button" id="modeMap" aria-pressed="false"><span data-copy="地图">地图</span></button></nav>
 <nav id="tabs"></nav><div id="groups"></div>
-<section id="browse">
-<div class="row"><h2 id="heading"></h2><div id="tools"><button id="import"><span data-copy="导入">导入</span></button><button id="add"><span data-copy="＋ 收藏地点">＋ 收藏地点</span></button></div></div>
+</section>
+<section id="browse" hidden>
+<div class="row"><h2 id="heading"></h2><div id="tools"><button id="import"><span data-copy="导入">导入</span></button></div></div>
 <div id="list"></div>
 <div id="blank"><p id="hint"></p><button id="demo"><span data-copy="试试 3 个示例地点">试试 3 个示例地点</span></button></div>
 </section>
@@ -222,6 +270,30 @@ header{padding-top:calc(14px + var(--safe-t));padding-bottom:37px}
 <small class="credit">© <a href="https://www.geonames.org/">GeoNames</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></small>
 </section>
 </main>
+<nav id="mode" aria-label="Pocket Places">
+ <button id="modeHome" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v9a2 2 0 0 1-2 2h-5v-7h-4v7H5a2 2 0 0 1-2-2Z"/></svg><span data-copy="今日"></span></button>
+ <button id="modeList" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16l-7-4Z"/></svg><span data-copy="收藏"></span></button>
+ <button id="modeMap" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.4"/><ellipse cx="12" cy="12" rx="4.2" ry="9.4"/><path d="M3 12h18"/></svg><span data-copy="地球"></span></button>
+</nav>
+<dialog id="pickSheet" class="drawer" aria-labelledby="pickTitle">
+ <div class="row"><h2 id="pickTitle" data-copy="选择想去的地方"></h2><button class="dismiss" data-close aria-label="Close" data-aria-label="关闭">×</button></div>
+ <h3 data-copy="想做什么？"></h3><div class="choices" id="pickCats"></div>
+ <h3 data-copy="状态"></h3><div class="choices" id="pickVisits"></div>
+ <h3 data-copy="和谁去？"></h3><div class="choices" id="pickCompany"></div><p id="companyHint" data-copy="优先推荐备注或标签里提到的场景。"></p>
+ <div class="row"><h3 data-copy="距离"></h3><button class="minor" id="pickLocate"></button></div>
+ <div id="pickRanges" class="choices"></div><p id="pickError" role="status"></p>
+ <div class="row previewHead"><h3 id="pickCount" aria-live="polite"></h3><button class="minor" id="morePicks" data-copy="换一组"></button></div>
+ <div id="pickResults" class="rowList"></div><p id="pickEmpty" data-copy="没有符合条件的收藏，试试放宽筛选。"></p>
+ <footer><button id="resetPick" data-copy="重置"></button><button class="primary" id="applyPick" data-copy="按这个条件推荐"></button></footer>
+</dialog>
+<dialog id="nearSheet" class="drawer" aria-labelledby="nearTitle">
+ <div class="row"><h2 id="nearTitle"></h2><button class="dismiss" data-close aria-label="Close" data-aria-label="关闭">×</button></div>
+ <div class="row"><button class="minor" id="refreshPosition"></button><button class="minor" id="cityToggle" data-copy="按城市查找"></button></div>
+ <input type="search" id="cityQuery" aria-label="Search" data-aria-label="输入城市或街区" placeholder="" data-placeholder="输入城市或街区">
+ <div class="choices" id="nearRanges"></div><p id="nearError" role="status"></p>
+ <div id="nearAll" class="rowList"></div><p id="nearNone"></p>
+</dialog>
+<dialog class="drawer" id="detailSheet" aria-label="Place" data-aria-label="地点详情"></dialog>
 <dialog id="noteDialog" aria-labelledby="noteTitle"><form id="noteForm">
 <h2 id="noteTitle" data-copy="核对截图摘记"></h2>
 <label><span data-copy="收藏地点"></span><select id="notePlace" required></select></label>
@@ -519,6 +591,7 @@ function searchLinks(x,branch='',locale='zh'){
 </script>
 <script src="atlas.js"></script>
 <script src="cities.js"></script>
+<script src="today.js"></script>
 <script>
 const $=id=>document.getElementById(id)
 const locale=window.deviceLanguage||window.DeviceLocale?.language()||navigator.languages?.[0]||navigator.language||'en'
@@ -1160,6 +1233,7 @@ Object.assign(words,{
  '未识别到文字，请粘贴或输入摘记':['No text detected. Paste or type a note.','Sem texto. Cole ou escreva uma nota.','Sin texto. Pega o escribe una nota.'],
  '点平台名称查询或刷新评价':['Tap a source to load or refresh reviews','Toque na fonte para atualizar avaliações','Toca una fuente para actualizar reseñas']
 })
+Object.assign(words,todayWords)
 const tr=(s,vars={})=>(lang==='zh'?s:words[s]?.[({en:0,pt:1,es:2})[lang]??0]||s).replace(/\{(\w+)\}/g,(m,k)=>vars[k]??m)
 document.documentElement.lang=['zh','en','pt','es'].includes(lang)?lang:'en'
 document.title=tr('口袋好去处')
@@ -1168,7 +1242,7 @@ document.querySelectorAll('[data-copy],[data-placeholder],[data-aria-label]').fo
  for(const attr of ['placeholder','aria-label'])if(el.hasAttribute('data-'+attr))el.setAttribute(attr,tr(el.getAttribute('data-'+attr)))
 })
 const states=[tr('想去'),tr('去过'),tr('想再去')]
-let items=[],group=-1,stage=-1,editing=null,auto=true,inbox=[],active=null,view='list'
+let items=[],group=-1,stage=-1,editing=null,auto=true,inbox=[],active=null,view='home'
 const key='pocket.v1'
 const demoCoords={
  Manteigaria:'38.71075,-9.14412',
@@ -1278,14 +1352,25 @@ function filteredRows(){
  const matches=items.filter(x=>(stage<0||stage===x.stage)&&[x.name,x.area,x.note,x.collection,x.tags].join(' ').toLowerCase().includes(q))
  return matches.filter(x=>group<0||x.cat===group)
 }
+function resetBrowse(){
+ group=stage=-1
+ $('search').value=''
+}
 function setView(next){
- view=next==='map'?'map':'list'
- $('modeList').setAttribute('aria-pressed',view==='list')
- $('modeMap').setAttribute('aria-pressed',view==='map')
+ view=next
+ render()
+ window.scrollTo(0,0)
+}
+function showView(){
+ for(const [id,name] of [['modeList','list'],['modeMap','map'],['modeHome','home']]){
+  $(id).setAttribute('aria-pressed',String(view===name))
+ }
+ $('today').hidden=view!=='home'
+ $('collectionControls').hidden=view==='home'
  $('browse').hidden=view!=='list'
  $('mapPanel').hidden=view!=='map'
- if(view==='map')openGlobe(true)
- else stopGlobeLoop()
+ $('viewTitle').textContent=tr(view==='map'?'地球':'我的收藏')
+ if(view!=='map')stopGlobeLoop()
 }
 function latLngToVec(lat,lng){
  const φ=lat*Math.PI/180, λ=lng*Math.PI/180
@@ -1642,10 +1727,11 @@ async function geocodeAddress(name='',area='',language='en'){
   return normalizeCoords(`${hit.lat},${hit.lon}`)
  }catch{return ''}
 }
-function persistCoords(place,coords){
+function persistCoords(place,coords,approximate=false){
  const next=normalizeCoords(coords)
  if(!place||!next||place.coords===next)return false
  place.coords=next
+ place.approximate=approximate
  try{localStorage.setItem(key,JSON.stringify(items))}catch{}
  return true
 }
@@ -1665,9 +1751,11 @@ async function locateMissing(){
    const mark=geoQueryKey(place)
    geoAttempts.add(mark)
    const estimate=estimatedCoords(place)
+   let approximate=false
    let coords=await geocodeAddress(place.name,place.area,lang)
    if(!coords&&!estimate&&place.name&&place.area&&view==='map'){
     await new Promise(r=>setTimeout(r,1100))
+    approximate=true
     if(view==='map'&&items.includes(place))coords=await geocodeAddress('',place.area,lang)
    }
    if(coords&&estimate){
@@ -1676,7 +1764,7 @@ async function locateMissing(){
     if(a.x*b.x+a.y*b.y+a.z*b.z<Math.cos(100/6371))coords=''
    }
    if(coords&&items.includes(place)&&geoQueryKey(place)===mark){
-    persistCoords(place,coords)
+    persistCoords(place,coords,approximate)
     if(view==='map')syncGlobe(!globeState.points.length)
    }
    await new Promise(r=>setTimeout(r,1100))
@@ -1694,9 +1782,9 @@ function syncGlobe(fit=false){
  for(const x of rows){
   const exact=exactCoords(x),coords=exact||estimatedCoords(x)
   if(!coords){missing.push(x);continue}
-  if(!exact)approximate++
+  if(!exact||x.approximate)approximate++
   const [lat,lng]=coords.split(',').map(Number)
-  pinned.push({x,lat,lng,coords,approx:!exact,v:latLngToVec(lat,lng)})
+  pinned.push({x,lat,lng,coords,approx:!exact||x.approximate,v:latLngToVec(lat,lng)})
  }
  const canStart=!geoBusy&&rows.some(needsLookup)
  const status=[tr('地球上 {n} 处',{n:pinned.length})]
@@ -1726,6 +1814,8 @@ function openGlobe(fit=false){
  syncGlobe(true)
 }
 function render(){
+ showView()
+ if(view==='home'){today.home();return}
  $('count').textContent=items.length?tr('已收藏 {n} 处 · {m} 处想去',{n:items.length,m:items.filter(x=>x.stage===0).length}):tr('把喜欢的地方，装进口袋。')
  const q=$('search').value.toLowerCase().trim()
  const matches=items.filter(x=>(stage<0||stage===x.stage)&&[x.name,x.area,x.note,x.collection,x.tags].join(' ').toLowerCase().includes(q))
@@ -1739,17 +1829,12 @@ function render(){
   return b
  }))
  const rows=matches.filter(x=>group<0||x.cat===group)
- $('heading').textContent=(group<0?tr('我的收藏'):tr(categories[group][1]))+' · '+rows.length
+ $('heading').textContent=(group<0?stage<0?tr('全部'):states[stage]:tr(categories[group][1]))+' · '+rows.length
  $('blank').hidden=!!rows.length
  $('demo').hidden=!!items.length
- $('hint').textContent=items.length?tr('没有匹配的地点，换个分类或关键词吧。'):tr('点「＋ 收藏地点」，贴入 Google Maps 链接。')
- $('list').replaceChildren(...rows.map(placeCard))
- $('modeList').setAttribute('aria-pressed',view==='list')
- $('modeMap').setAttribute('aria-pressed',view==='map')
- $('browse').hidden=view!=='list'
- $('mapPanel').hidden=view!=='map'
- if(view==='map')openGlobe(true)
- else stopGlobeLoop()
+ $('hint').textContent=items.length?tr('没有匹配的地点，换个分类或关键词吧。'):tr('从 Google Maps 分享地点，也可以粘贴链接。')
+ if(view==='list')$('list').replaceChildren(...rows.map(x=>placeCard(x)))
+ else openGlobe(true)
 }
 function external(label,url){
  const a=node('a',label+' ↗')
@@ -1799,7 +1884,8 @@ function reviewSettingsChanged(enabled){
  const index=[...$('list').children].findIndex(card=>card.classList.contains('flipped'))
  window.reviewsEnabled=enabled
  render()
- if(index>=0)$('list').children[index]?.querySelector('.front')?.click()
+ today.refreshDetail()
+ if(view==='list'&&index>=0)$('list').children[index]?.querySelector('.front')?.click()
 }
 function canOnlineReviews(){
  if(window.reviewsEnabled===false)return false
@@ -1903,7 +1989,7 @@ function details(x){
     finally{
      pendingReviews.delete(x)
      for(const b of buttons.children)b.disabled=false
-     if(!box.isConnected)render()
+     if(!box.isConnected&&view==='list'&&!$('list').querySelector('.flipped'))render()
     }
    }
    buttons.append(btn)
@@ -1938,7 +2024,13 @@ function details(x){
  }
  return box
 }
-function placeCard(x){
+function displayNote(x){
+ return x?.note?.startsWith('示例 · ')&&Object.hasOwn(words,x.note)?tr(x.note):x?.note||''
+}
+function mapLink(x){
+ return extract(x.url).url||'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent([x.name,x.area,guideFor(x)?.branch].filter(Boolean).join(' '))
+}
+function placeCard(x,onClose){
  const card=node('article',''),turn=node('div',''),front=node('button',''),back=node('section','')
  turn.className='turn';front.className='front';back.className='back'
  const [symbol,category,tint]=categories[x.cat]
@@ -1947,7 +2039,7 @@ function placeCard(x){
  badge.dataset.stage=x.stage
  meta.append(badge,x.area)
  summary.append(node('strong',x.name),meta)
- if(x.note)summary.append(node('p',x.note))
+ if(x.note)summary.append(node('p',displayNote(x)))
  front.append(categoryIcon(symbol),summary,node('em',tr('翻面 ↻')))
  front.setAttribute('aria-label',x.name+tr('，翻面查看详情'))
  const top=node('div',''),close=node('button',tr('↶ 翻回')),actions=node('div','')
@@ -1955,18 +2047,19 @@ function placeCard(x){
  top.append(node('small',tr(category)+' · '+states[x.stage]),close)
  back.append(top,node('strong',x.name))
  const facts=node('dl','')
- for(const [k,v] of [[tr('位置'),x.area||tr('尚未填写')],[tr('评分'),x.rating?String(x.rating)+' / 5':''],[tr('收藏理由'),x.note||tr('尚未填写')],[tr('来源清单'),x.collection],[tr('标签'),x.tags],[tr('收录日期'),x.added&&new Date(x.added).toLocaleDateString(locale)]]){
+ for(const [k,v] of [[tr('位置'),x.area||tr('尚未填写')],[tr('评分'),x.rating?String(x.rating)+' / 5':''],[tr('收藏理由'),displayNote(x)||tr('尚未填写')],[tr('来源清单'),x.collection],[tr('标签'),x.tags],[tr('收录日期'),x.added&&new Date(x.added).toLocaleDateString(locale)]]){
   if(v)facts.append(node('dt',k),node('dd',v))
  }
  const edit=node('button',tr('编辑地点')),map=node('a',tr('打开地图 ↗'))
  edit.onclick=()=>openSheet(x)
- map.href=extract(x.url).url||'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent([x.name,x.area,guideFor(x)?.branch].filter(Boolean).join(' '))
+ map.href=mapLink(x)
  if(!navigator.userAgent.includes('Android')&&!window.webkit?.messageHandlers?.done){map.target='_blank';map.rel='noopener noreferrer'}
  actions.append(edit,map)
  const myInfo=node('h3',tr('我的收藏'))
  back.append(details(x),myInfo,facts,actions)
  back.inert=true;back.setAttribute("aria-hidden","true")
  function flip(open){
+  if(!open&&onClose){onClose();return}
   card.classList.toggle('flipped',open)
   front.inert=open;back.inert=!open
   const changedLanguage=x.reviewLocale&&x.reviewLocale!==locale
@@ -1976,10 +2069,12 @@ function placeCard(x){
   target.focus({preventScroll:true})
   front.setAttribute('aria-hidden',String(open))
   back.setAttribute('aria-hidden',String(!open))
+  if(onClose)return
   const box=card.getBoundingClientRect()
   if(box.bottom>innerHeight||box.top<0)card.scrollIntoView({block:open?'start':'nearest'})
  }
  front.onclick=()=>flip(true)
+ if(onClose)close.textContent=tr('返回')
  close.onclick=()=>flip(false)
  back.onclick=e=>{if(!e.target.closest('button,a,.guide,dl')&&!window.getSelection()?.toString())flip(false)}
  back.onkeydown=e=>{if(e.key==='Escape')flip(false)}
@@ -2139,7 +2234,8 @@ async function ingestShare(text){
 function commit(next){
  try{localStorage.setItem(key,JSON.stringify(next))}
  catch{alert(tr('无法写入本机存储，请检查可用空间。'));return false}
- items=next;group=stage=-1;$('search').value='';globeState.fitted=false;render();return true
+ today.closeDetail()
+ items=next;resetBrowse();globeState.fitted=false;render();return true
 }
 $('form').onsubmit=e=>{
  e.preventDefault()
@@ -2147,7 +2243,7 @@ $('form').onsubmit=e=>{
  if(!name)return alert(tr('请填写地点名称'))
  const sameLocation=editing&&editing.url===url&&editing.area===$('area').value.trim()
  const coords=parsed.coords||(sameLocation?normalizeCoords(editing.coords):'')
- const x={...(editing||{added:Date.now()}),name,url,cat:$('cat').selectedIndex,stage:$('status').selectedIndex,area:$('area').value.trim(),note:$('note').value.trim(),coords}
+ const x={...(editing||{added:Date.now()}),approximate:!!(sameLocation&&editing.approximate&&!parsed.coords),name,url,cat:$('cat').selectedIndex,stage:$('status').selectedIndex,area:$('area').value.trim(),note:$('note').value.trim(),coords}
  if(url&&items.some(y=>y!==editing&&y.url===url))return alert(tr('这个链接已经收藏过啦'))
  geoAttempts.delete(geoQueryKey(x))
  if(commit([x,...items.filter(y=>y!==editing)])){
@@ -2157,11 +2253,11 @@ $('form').onsubmit=e=>{
 }
 $('remove').onclick=()=>{if(confirm(tr('删除这个地点？'))&&commit(items.filter(x=>x!==editing)))$('sheet').close()}
 $('close').onclick=()=>$('sheet').close()
-$('add').onclick=()=>openSheet()
 $('link').oninput=parseLink
 $('name').oninput=()=>{if(auto)$('cat').selectedIndex=classify($('name').value)}
 $('cat').onchange=()=>auto=false
 $('search').oninput=render
+$('modeHome').onclick=()=>setView('home')
 $('modeList').onclick=()=>setView('list')
 $('modeMap').onclick=()=>setView('map')
 $('mapFit').onclick=()=>{if(!geoBusy)geoAttempts.clear();syncGlobe(true)}
@@ -2205,7 +2301,7 @@ $('accept').onclick=()=>{
  if(pendingImport.length&&commit([...pendingImport,...items]))$('batch').close()
 }
 function nextShare(){
- if(active||sharing||$('noteDialog').open||$('batch').open||$('sheet').open||!inbox.length)return
+ if(active||sharing||today.busy()||$('noteDialog').open||$('batch').open||$('sheet').open||!inbox.length)return
  const item=inbox.shift()
  active=item
  if(item.note)return reviewNote(item.text)
@@ -2218,6 +2314,7 @@ window.receive=(id,text,note=false)=>{
  nextShare()
 }
 $('sheet').onclose=()=>finishShare()
+const today=createToday()
 try{
  items=JSON.parse(localStorage.getItem(key)||'[]')
  if(!Array.isArray(items))throw Error('bad store')
@@ -2226,7 +2323,7 @@ try{
   return {
   name:String(x.name||''),url,area:String(x.area||''),note:String(x.note||''),
   tags:String(x.tags||''),collection:String(x.collection||''),
-  cat:Number.isInteger(x.cat)?x.cat:5,stage:Number.isInteger(x.stage)?x.stage:0,
+  cat:Number.isInteger(x.cat)&&categories[x.cat]?x.cat:5,stage:Number.isInteger(x.stage)&&states[x.stage]?x.stage:0,
   excerpts:Array.isArray(x.excerpts)?x.excerpts.filter(v=>typeof v==='string'):[],
   reviewLocale:String(x.reviewLocale||''),reviewAttempt:Number(x.reviewAttempt)||0,
   added:Number(x.added)||Date.now(),
@@ -2243,9 +2340,9 @@ try{
    author:String(r.author||''),date:String(r.date||''),rating:Number(r.rating)||0,
    text:String(r.text||''),source:'yelp'
   })).slice(0,3):[],
-  coords:normalizeCoords(x.coords)||coordsFromMapsUrl(url)||normalizeCoords(demoCoords[String(x.name||'')])||''
+  approximate:!!x.approximate,coords:normalizeCoords(x.coords)||coordsFromMapsUrl(url)||''
  }})
- render()
-}catch{items=[];try{localStorage.removeItem(key)}catch{}alert(tr('无法读取收藏，请检查本机存储。'));render()}
+}catch{items=[];alert(tr('无法读取收藏，请检查本机存储。'))}
+render()
 </script>
 </html>
