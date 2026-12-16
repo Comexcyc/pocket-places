@@ -448,3 +448,79 @@ test('country relief starts flat and climbs with count up to a cap',()=>{
  assert.ok(atlas.reliefHeight(1)<atlas.reliefHeight(10))
  assert.ok(atlas.reliefHeight(10000)<=14)
 })
+
+// iPhone Google Maps share and the first 302 Location (tracking fields omitted).
+const iphoneShare='https://maps.app.goo.gl/MeWiHH9dHVrim2c5A?g_st=i&utm_campaign=ac-im'
+const belemId='0xd1ecb452efd715b:0xffeff6c6b46d9665'
+const belemUrl='https://maps.google.com?q=Past%C3%A9is+de+Bel%C3%A9m,+R.+de+Bel%C3%A9m+84+92,+1300-085+Lisboa,+Portugal&ftid='+belemId
+const belemArea='R. de Belém 84 92, 1300-085 Lisboa, Portugal'
+
+async function receiveLink(lookup){
+ const window={PlaceResolve:{lookup}}
+ let saved
+ const source=(start,end)=>placesSource.slice(placesSource.indexOf(start),placesSource.indexOf(end,placesSource.indexOf(start)))
+ const receive=new Function('window','commit',scripts[0][1]+citiesSource+
+  source('function cityKey(','function filteredRows(')+
+  source('function latLngToVec(','function rotateVec(')+
+  source('const RESOLVE_MS=','function parseLink(')+
+  source('let sharing=false','async function wikiIntro(')+
+  source('async function ingestShare(','function commit(')+
+  source('function nextShare()',"$('sheet').onclose")+
+  'let active=null,inbox=[],items=[];const today={busy:()=>false},$=()=>({open:false}),tr=s=>s,toast=()=>{};return window.receive'
+ )(window,rows=>{saved=rows[0];return true})
+ receive('fixture.share',iphoneShare)
+ await new Promise(resolve=>setImmediate(resolve))
+ assert.ok(saved)
+ return saved
+}
+function shareCountry(place){
+ const coords=geoFallback.exactCoords(place)||geoFallback.estimatedCoords(place)
+ const [lat,lng]=coords.split(',').map(Number)
+ return [...atlas.groupAtlas([{lat,lng,coords,x:place}]).countries.keys()][0]
+}
+test('iPhone share keeps the Maps address and rejects another business with different data ID',async()=>{
+ const {resolveMapsShare}=await import('../server.mjs')
+ let query,received
+ const place=await receiveLink((text,url)=>{
+  received=[text,url]
+  return resolveMapsShare({text,url},'','test',async target=>{
+   if(target===iphoneShare)return new Response(null,{status:302,headers:{Location:belemUrl}})
+   if(new URL(target).hostname==='serpapi.com'){
+    query=new URL(target).searchParams.get('q')
+    return Response.json({local_results:[{title:'Pastéis de Belém',address:'Toronto, Canada',
+     data_id:'0x1:0x2',rating:4.9,gps_coordinates:{latitude:43.65,longitude:-79.38}}]})
+   }
+   return Response.json([])
+  })
+ })
+ assert.deepEqual(received,[iphoneShare,iphoneShare])
+ assert.equal(shareCountry(place),'PT')
+ assert.equal(place.name,'Pastéis de Belém')
+ assert.equal(place.area,belemArea)
+ assert.equal(place.dataId,belemId)
+ assert.equal(place.coords,'')
+ assert.equal(place.rating,0)
+ assert.equal(query,'Pastéis de Belém, '+belemArea)
+})
+test('native share rejects distant inferred coordinates but keeps nearby results',async()=>{
+ for(const coords of ['43.65,-79.38','38.697,-9.203']){
+  const place=await receiveLink(async()=>({url:belemUrl,name:'Pastéis de Belém',area:belemArea,coords}))
+  assert.equal(shareCountry(place),'PT')
+  assert.equal(place.coords,coords.startsWith('43')?'':coords)
+ }
+})
+test('iPhone share keeps the Lisbon address even when the search result has no ID or coordinates',async()=>{
+ const {resolveMapsShare}=await import('../server.mjs')
+ const place=await receiveLink((text,url)=>resolveMapsShare({text,url},'','test',async target=>{
+  if(target===iphoneShare)return new Response(null,{status:302,headers:{Location:belemUrl}})
+  if(new URL(target).hostname==='serpapi.com'){
+   return Response.json({local_results:[{title:'Pastéis de Belém',address:'1346 Queen St W, Toronto, On M6K'}]})
+  }
+  return Response.json([])
+ }))
+ assert.equal(place.name,'Pastéis de Belém')
+ assert.equal(place.area,belemArea)
+ assert.equal(place.dataId,belemId)
+ assert.equal(place.coords,'')
+ assert.equal(shareCountry(place),'PT')
+})

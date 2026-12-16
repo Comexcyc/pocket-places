@@ -523,12 +523,12 @@ export async function resolveMapsShare({url='',text='',locale='en'}={},braveKey=
  const query=name||expanded.url||token
  if(serpKey){
   try{
-   const hit=await mapsPlace(query,language,serpKey,request,coords)
-   if(hit){
+   const placeQuery=name&&area?name+', '+area:query
+   const hit=await mapsPlace(placeQuery,language,serpKey,request,coords)
+   if(hit&&(!dataId||!hit.dataId||dataId.toLowerCase()===hit.dataId.toLowerCase())){
     // Prefer SerpAPI over URL slugs / consent junk — it never hits consent HTML.
     if(!name||isConsentTitle(name)||looksLikeMapsSlug(name))name=hit.name
-    if(!area||looksLikeMapsSlug(area))area=hit.area||area
-    else area=area||hit.area
+    if(!area)area=hit.area
     category=hit.category||category
     dataId=dataId||hit.dataId
     rating=hit.rating||rating

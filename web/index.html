@@ -1347,6 +1347,11 @@ function estimatedCoords(x){
  const parts=x.name?.split(/[,，·|]/)||[]
  return cityEstimate(x.area)||cityEstimate(parts.slice(1).join(','))
 }
+function nearbyCoords(coords,estimate){
+ if(!coords||!estimate)return coords
+ const a=latLngToVec(...coords.split(',').map(Number)),b=latLngToVec(...estimate.split(',').map(Number))
+ return a.x*b.x+a.y*b.y+a.z*b.z<Math.cos(100/6371)?'':coords
+}
 function filteredRows(){
  const q=$('search').value.toLowerCase().trim()
  const matches=items.filter(x=>(stage<0||stage===x.stage)&&[x.name,x.area,x.note,x.collection,x.tags].join(' ').toLowerCase().includes(q))
@@ -1758,11 +1763,7 @@ async function locateMissing(){
     approximate=true
     if(view==='map'&&items.includes(place))coords=await geocodeAddress('',place.area,lang)
    }
-   if(coords&&estimate){
-    // Reject remote results for a same-name business far outside the known city.
-    const a=latLngToVec(...coords.split(',').map(Number)),b=latLngToVec(...estimate.split(',').map(Number))
-    if(a.x*b.x+a.y*b.y+a.z*b.z<Math.cos(100/6371))coords=''
-   }
+   coords=nearbyCoords(coords,estimate)
    if(coords&&items.includes(place)&&geoQueryKey(place)===mark){
     persistCoords(place,coords,approximate)
     if(view==='map')syncGlobe(!globeState.points.length)
@@ -2114,7 +2115,14 @@ async function lookupShare(text,url=''){
   }catch{return null}
   finally{clearTimeout(timer)}
  }
- try{return await withTimeout(run(),RESOLVE_MS)}catch{return null}
+ try{
+  const result=await withTimeout(run(),RESOLVE_MS)
+  if(!result?.coords)return result
+  // A Maps pin is explicit. Check inferred coordinates against the shared address.
+  const shared=extract(result.url||url)
+  if(shared.coords||!shared.area)return result
+  return {...result,coords:nearbyCoords(normalizeCoords(result.coords),cityEstimate(shared.area))}
+ }catch{return null}
 }
 function parseLink(){
  const raw=$('link').value.trim(),local=parseShare(raw)
