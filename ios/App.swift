@@ -367,12 +367,12 @@ enum MapsResolve {
         let reviews: [[String: Any]] = []
         let lang = language.split(separator: "-").first.map(String.init) ?? "en"
         let serpKey = AppSecrets.serpAPIKey
-        let query = name.isEmpty ? (expanded.url.isEmpty ? token : expanded.url) : name
+        let query = name.isEmpty ? (expanded.url.isEmpty ? token : expanded.url) : [name, area].filter { !$0.isEmpty }.joined(separator: ", ")
         if !serpKey.isEmpty {
-            if let hit = await serpMaps(query: query, language: lang, key: serpKey, coords: coords) {
+            if let hit = await serpMaps(query: query, language: lang, key: serpKey, coords: coords),
+               dataId.isEmpty || hit.dataId.isEmpty || dataId.lowercased() == hit.dataId.lowercased() {
                 if name.isEmpty || isConsentTitle(name) || looksLikeMapsSlug(name) { name = hit.name }
-                if area.isEmpty || looksLikeMapsSlug(area) { area = hit.area.isEmpty ? area : hit.area }
-                else if area.isEmpty { area = hit.area }
+                if area.isEmpty { area = hit.area }
                 if category.isEmpty { category = hit.category }
                 if dataId.isEmpty { dataId = hit.dataId }
                 if rating == 0 { rating = hit.rating }
@@ -845,6 +845,16 @@ enum MapsResolve {
         return result
     }
 
+    // Keep a complete Maps redirect before URLSession follows it to a generic landing page.
+    private final class MapsRedirect: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ session: URLSession, task: URLSessionTask,
+                        willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+                        completionHandler: @escaping (URLRequest?) -> Void) {
+            let place = MapsResolve.details(from: request.url?.absoluteString ?? "")
+            completionHandler(!place.name.isEmpty && !place.area.isEmpty && !place.dataId.isEmpty ? nil : request)
+        }
+    }
+
     nonisolated private static func expand(_ raw: String) async -> Expanded {
         var currentRaw = raw
         guard var current = URL(string: currentRaw) else { return Expanded(url: raw) }
@@ -879,7 +889,13 @@ enum MapsResolve {
                 var request = URLRequest(url: here)
                 request.httpMethod = "GET"
                 request.setValue(consentCookie, forHTTPHeaderField: "Cookie")
-                let (data, response) = try await session.data(for: request)
+                let (data, response) = try await session.data(for: request, delegate: MapsRedirect())
+                if let redirect = response as? HTTPURLResponse, (300..<400).contains(redirect.statusCode),
+                   let location = redirect.value(forHTTPHeaderField: "Location"),
+                   let destination = URL(string: location, relativeTo: redirect.url) {
+                    final = destination.absoluteString
+                    break
+                }
                 final = response.url?.absoluteString ?? currentRaw
                 if let landed = URL(string: final), isConsentHost(landed.host),
                    let cont = unwrapConsent(final), cont != final {
