@@ -32,6 +32,42 @@
 			<key>sourceTree</key>
 			<string>&lt;group&gt;</string>
 		</dict>
+		<key>C00000000000000000000041</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.javascript</string>
+			<key>path</key>
+			<string>../web/atlas.js</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>C00000000000000000000042</key>
+		<dict>
+			<key>fileRef</key>
+			<string>C00000000000000000000041</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
+		<key>C00000000000000000000031</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.javascript</string>
+			<key>path</key>
+			<string>../web/cities.js</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>C00000000000000000000032</key>
+		<dict>
+			<key>fileRef</key>
+			<string>C00000000000000000000031</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
 		<key>000000000000000000000003</key>
 		<dict>
 			<key>isa</key>
@@ -188,6 +224,8 @@
 				<string>00000000000000000000000D</string>
 				<string>F00000000000000000000002</string>
 				<string>A00000000000000000000004</string>
+				<string>C00000000000000000000032</string>
+				<string>C00000000000000000000042</string>
 			</array>
 			<key>isa</key>
 			<string>PBXResourcesBuildPhase</string>
@@ -372,6 +410,8 @@
 				<string>A00000000000000000000003</string>
 				<string>000000000000000000000002</string>
 				<string>000000000000000000000003</string>
+				<string>C00000000000000000000031</string>
+				<string>C00000000000000000000041</string>
 				<string>000000000000000000000018</string>
 				<string>000000000000000000000019</string>
 				<string>000000000000000000000017</string>

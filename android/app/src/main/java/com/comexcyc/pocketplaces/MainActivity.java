@@ -1,6 +1,10 @@
 package com.comexcyc.pocketplaces;
 
 import android.app.Activity;
+import com.google.mlkit.vision.common.InputImage;
+import com.google.mlkit.vision.text.TextRecognition;
+import com.google.mlkit.vision.text.TextRecognizer;
+import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions;
 import android.content.Intent;
 import android.os.Bundle;
 import android.net.Uri;
@@ -76,15 +80,15 @@ public class MainActivity extends Activity {
                     });
                 }, "place-resolve").start();
             }
-            @JavascriptInterface public void reviews(String id, String dataId, String name, String area, String locale) {
-                final String lang = (locale == null || locale.isBlank())
+            @JavascriptInterface public void reviews(String id, String source, String dataId, String name, String area, String locale) {
+                final String lang = (locale == null || locale.trim().isEmpty())
                     ? getResources().getConfiguration().getLocales().get(0).toLanguageTag()
                     : locale;
                 final String resolveId = id == null ? "" : id;
                 new Thread(() -> {
                     String json = "{\"reviews\":[],\"tripadvisor\":[],\"yelp\":[],\"dataId\":\"\"}";
                     try {
-                        json = PlaceResolver.onlineReviews(dataId, name, area, lang);
+                        json = PlaceResolver.onlineReviews(source, dataId, name, area, lang);
                     } catch (Throwable ignored) {}
                     final String payload = json == null || json.isEmpty()
                         ? "{\"reviews\":[],\"tripadvisor\":[],\"yelp\":[],\"dataId\":\"\"}" : json;
@@ -96,7 +100,7 @@ public class MainActivity extends Activity {
                 }, "place-reviews").start();
             }
             @JavascriptInterface public void geocode(String id, String name, String area, String locale) {
-                final String lang = (locale == null || locale.isBlank())
+                final String lang = (locale == null || locale.trim().isEmpty())
                     ? getResources().getConfiguration().getLocales().get(0).toLanguageTag()
                     : locale;
                 final String resolveId = id == null ? "" : id;
@@ -163,12 +167,12 @@ public class MainActivity extends Activity {
                     "try{PlaceResolveBridge.lookup(id,String(text||''),String(url||''));}" +
                     "catch(err){delete window.__placeResolvePending[id];clearTimeout(timer);reject(err);}" +
                     "});}};" +
-                    "window.PlaceReviews={lookup:function(opts){opts=opts||{};return new Promise(function(resolve,reject){" +
+                    "window.reviewsEnabled=" + hasSerp + ";window.PlaceReviews={lookup:function(opts){opts=opts||{};return new Promise(function(resolve,reject){" +
                     "var id=Math.random().toString(36).slice(2);" +
                     "var timer=setTimeout(function(){var p=window.__placeResolvePending[id];if(!p)return;" +
                     "delete window.__placeResolvePending[id];p.reject(new Error('timeout'));},16000);" +
                     "window.__placeResolvePending[id]={resolve:resolve,reject:reject,timer:timer};" +
-                    "try{PlaceResolveBridge.reviews(id,String(opts.dataId||''),String(opts.name||''),String(opts.area||''),String(opts.locale||''));}" +
+                    "try{PlaceResolveBridge.reviews(id,String(opts.source||'maps'),String(opts.dataId||''),String(opts.name||''),String(opts.area||''),String(opts.locale||''));}" +
                     "catch(err){delete window.__placeResolvePending[id];clearTimeout(timer);reject(err);}" +
                     "});}};" +
                     "window.PlaceGeocode={lookup:function(opts){opts=opts||{};return new Promise(function(resolve,reject){" +
@@ -182,6 +186,7 @@ public class MainActivity extends Activity {
                     value -> {
                         bridgeReady = true;
                         ready = true;
+                        view.evaluateJavascript("render()", null);
                         deliver();
                     });
             }
@@ -193,8 +198,34 @@ public class MainActivity extends Activity {
         super.onNewIntent(intent);
         accept(intent);
     }
+    private final ArrayDeque<String> notes = new ArrayDeque<>();
+    private void queueNote(String text) {
+        if (isDestroyed()) return;
+        notes.add(text.substring(0, Math.min(12000, text.length())));
+        deliver();
+    }
+    private void readScreenshot(Uri uri) {
+        if (uri == null || !"content".equals(uri.getScheme())) { queueNote(""); return; }
+        new Thread(() -> {
+            try {
+                InputImage image = InputImage.fromFilePath(this, uri);
+                TextRecognizer client = TextRecognition.getClient(new ChineseTextRecognizerOptions.Builder().build());
+                client.process(image).addOnCompleteListener(task -> {
+                    client.close();
+                    queueNote(task.isSuccessful() ? task.getResult().getText() : "");
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> queueNote(""));
+            }
+        }, "screenshot-text").start();
+    }
     private void accept(Intent intent) {
         if (!Intent.ACTION_SEND.equals(intent.getAction())) return;
+        if (intent.getType() != null && intent.getType().startsWith("image/")) {
+            Object stream = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+            readScreenshot(stream instanceof Uri ? (Uri) stream : null);
+            return;
+        }
         CharSequence value = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
         String title = intent.getStringExtra(Intent.EXTRA_SUBJECT);
         if (value != null) {
@@ -203,6 +234,10 @@ public class MainActivity extends Activity {
         }
     }
     private void deliver() {
+        while (ready && !notes.isEmpty()) {
+            view.evaluateJavascript("window.receive('" + UUID.randomUUID() + "'," +
+                JSONObject.quote(notes.remove()) + ",true)", null);
+        }
         while (ready && !pending.isEmpty()) {
             view.evaluateJavascript("window.receive('" + UUID.randomUUID() + "'," +
                 JSONObject.quote(pending.remove()) + ")", null);

@@ -66,9 +66,11 @@ test('expandMapsUrl follows short redirects and resolveMapsShare fills SerpAPI f
  const expanded=await expandMapsUrl(short,async()=>({url:long,ok:true,text:async()=>''}))
  assert.equal(expanded.url,long)
  assert.equal(expanded.name,'Sushi Bar')
+ const calls=[]
  const resolved=await resolveMapsShare({url:short,locale:'en'},'', 'serp-key',async(url,opts)=>{
   if(String(url).includes('maps.app.goo.gl'))return {url:long,ok:true,text:async()=>''}
   const target=String(url)
+  calls.push(new URL(target).searchParams.get('engine'))
   assert.match(target,/serpapi\.com/)
   if(/engine=google_maps_reviews/.test(target)){
    return Response.json({reviews:[{user:{name:'Ada'},iso_date:'2026-12-01',rating:5,extracted_snippet:{original:'Great sushi',translated:'Great sushi'}}]})
@@ -81,8 +83,8 @@ test('expandMapsUrl follows short redirects and resolveMapsShare fills SerpAPI f
  assert.match(resolved.category,/Sushi/i)
  assert.equal(resolved.dataId,'0x1:0x2')
  assert.equal(resolved.rating,4.6)
- assert.equal(resolved.reviews.length,1)
- assert.match(resolved.reviews[0].text,/sushi/i)
+ assert.deepEqual(resolved.reviews,[])
+ assert.deepEqual(calls,['google_maps'])
 })
 test('resolveMapsShare uses Nominatim when no API keys',async()=>{
  const {resolveMapsShare}=await import('../server.mjs')
@@ -286,9 +288,11 @@ test('searchLinks prefer Tripadvisor/Yelp over bare Google reviews search',()=>{
  assert.equal(new URL(links.about).searchParams.get('q'),'A & B Lisboa')
  assert.ok(!/reviews|avalia|reseñas|评价/i.test(new URL(links.about).searchParams.get('q')))
 })
-test('onlineReviews returns Maps then Tripadvisor/Yelp snippets',async()=>{
+test('onlineReviews fetches exactly one requested platform and allows provider caching',async()=>{
  const {onlineReviews}=await import('../server.mjs')
- const pack=await onlineReviews({dataId:'0x1:0x2',name:'Cafe Rio',area:'Lisboa',language:'en'},'serp-key',async url=>{
+ const seen=[]
+ const load=source=>onlineReviews({source,dataId:'0x1:0x2',name:'Cafe Rio',area:'Lisboa',language:'en'},'serp-key',async url=>{
+  seen.push(new URL(url).searchParams)
   const target=String(url)
   if(/engine=google_maps_reviews/.test(target)){
    return Response.json({reviews:[{user:{name:'Ada'},iso_date:'2026-12-01',rating:5,extracted_snippet:{original:'Great coffee',translated:'Great coffee'}}]})
@@ -307,14 +311,21 @@ test('onlineReviews returns Maps then Tripadvisor/Yelp snippets',async()=>{
   }
   throw new Error('unexpected '+target)
  })
- assert.equal(pack.reviews.length,1)
+ const pack=await load()
  assert.equal(pack.reviews[0].source,'google_maps')
- assert.equal(pack.tripadvisor.length,1)
- assert.equal(pack.tripadvisor[0].source,'tripadvisor')
- assert.equal(pack.tripadvisor[0].author,'Bo')
- assert.equal(pack.yelp.length,1)
- assert.equal(pack.yelp[0].source,'yelp')
  assert.equal(pack.dataId,'0x1:0x2')
+ assert.deepEqual(pack.tripadvisor,[])
+ assert.deepEqual(pack.yelp,[])
+ assert.equal(seen.length,1)
+ assert.equal(seen[0].get('sort_by'),'newestFirst')
+ assert.equal(seen[0].has('no_cache'),false)
+ const trip=await load('tripadvisor')
+ assert.equal(trip.tripadvisor[0].source,'tripadvisor')
+ assert.equal(trip.tripadvisor[0].author,'Bo')
+ const yelp=await load('yelp')
+ assert.equal(yelp.yelp[0].source,'yelp')
+ await load('unknown')
+ assert.deepEqual(seen.map(q=>q.get('engine')),['google_maps_reviews','tripadvisor','tripadvisor_reviews','yelp','yelp_reviews'])
 })
 test('onlineReviews resolves Maps data_id when missing',async()=>{
  const {onlineReviews}=await import('../server.mjs')
@@ -342,7 +353,8 @@ test('onlineReviews resolves Maps data_id when missing',async()=>{
  })
  assert.equal(pack.dataId,'0xabc:0xdef')
  assert.equal(pack.reviews.length,1)
- assert.equal(pack.tripadvisor.length,1)
+ assert.equal(pack.tripadvisor.length,0)
+ assert.equal(seen.length,2)
  assert.ok(seen.some(u=>/engine=google_maps(?:&|$)/.test(u)&&!/google_maps_reviews/.test(u)))
 })
 test('yelpReviews skips when area is missing',async()=>{
@@ -364,4 +376,75 @@ test('encyclopedia results must match the name instead of just the area',()=>{
  assert.equal(titleMatch('Jardim da Estrela','Jardim da Estrela (Lisboa)'),true)
  assert.equal(titleMatch('Cafe Rio','Café Rio'),true)
  assert.equal(titleMatch('Rio','Riomar'),false)
+})
+
+const globeSource=scripts.map(m=>m[1]).find(s=>s.includes('function drawGlobeFrame'))
+const geo=new Function(
+ globeSource.slice(globeSource.indexOf('function latLngToVec('),globeSource.indexOf('function hideGlobeTip('))+
+ 'return {latLngToVec,rotateVec,centroid}'
+)()
+test('globe centers Lisbon with east to the right and north up',()=>{
+ const c=geo.centroid([{lat:38.71,lng:-9.14}])
+ const project=(lat,lon)=>geo.rotateVec(geo.latLngToVec(lat,lon),c.x,c.y)
+ assert.ok(project(38.71,-9.14).z>.99999)
+ assert.ok(-project(38.71,0).x>0)
+ assert.ok(project(45,-9.14).y>0)
+})
+test('globe centers points across the date line over the Pacific',()=>{
+ const c=geo.centroid([{lat:0,lng:179},{lat:0,lng:-179}])
+ assert.ok(geo.rotateVec(geo.latLngToVec(0,180),c.x,c.y).z>.99999)
+})
+test('screenshot matches only unambiguous saved places, including branch area',()=>{
+ const src=scripts.find(m=>m[1].includes('function matchNote('))[1]
+ const match=new Function(src.slice(src.indexOf('function matchNote('),src.indexOf('function reviewNote('))+';return matchNote')()
+ const cafes=[{name:'Café Lua',area:'Porto'},{name:'Café Lua',area:'Lisboa'},{name:'小茶馆',area:''}]
+ assert.equal(match('CAFÉ LUA',cafes),null)
+ assert.equal(match('Café Lua • Lisboa',cafes),cafes[1])
+ assert.equal(match('小茶馆 好喝',cafes),cafes[2])
+ assert.equal(match('',cafes),null)
+})
+
+const placesSource=scripts.find(m=>m[1].includes('function estimatedCoords('))[1]
+const citiesSource=require('node:fs').readFileSync(__dirname+'/../web/cities.js','utf8')
+const geoFallback=new Function('window',scripts[0][1]+citiesSource+
+ placesSource.slice(placesSource.indexOf('function cityKey('),placesSource.indexOf('function filteredRows('))+
+ ';return {estimatedCoords,exactCoords}')({})
+test('old text-only locations can be plotted offline without saving invented coordinates',()=>{
+ const old={area:'Rua Augusta, 1100-053 Lisboa, Portugal'}
+ assert.equal(geoFallback.estimatedCoords(old),'38.725,-9.15')
+ assert.equal(old.coords,undefined)
+ assert.equal(geoFallback.estimatedCoords({area:'波尔图'}),'41.148,-8.611')
+ assert.equal(geoFallback.estimatedCoords({area:'上海市黄浦区'}),'31.222,121.458')
+ assert.equal(geoFallback.estimatedCoords({area:'London, Canada'}),'42.983,-81.233')
+ assert.equal(geoFallback.estimatedCoords({name:'Cafe · Lisbon Portugal'}),'38.725,-9.15')
+ assert.equal(geoFallback.estimatedCoords({area:'Unknown Street'}),'')
+})
+test('shared Maps marker overrides viewport and stale map center',()=>{
+ const url='https://www.google.com/maps/place/Cafe/@38.1,-9.1,17z/data=!3d38.713!4d-9.148'
+ assert.equal(coordsFromMapsUrl(url),'38.713,-9.148')
+ assert.equal(geoFallback.exactCoords({url,coords:'38.1,-9.1'}),'38.713,-9.148')
+ assert.equal(geoFallback.exactCoords({coords:'32.5,-8.2',area:'Lisboa'}),'32.5,-8.2')
+})
+
+const PocketGeo=new Function(require('node:fs').readFileSync(__dirname+'/../web/atlas.js','utf8')+';return PocketGeo')()
+const atlas=new Function('window','PocketGeo','locale','lang','tr',
+ placesSource.slice(placesSource.indexOf('function cityKey('),placesSource.indexOf('function exactCoords('))+
+ globeSource.slice(globeSource.indexOf('function latLngToVec('),globeSource.indexOf('function hideGlobeTip('))+
+ globeSource.slice(globeSource.indexOf('const locationCache='),globeSource.indexOf('function pickRegion('))+
+ 'return {groupAtlas,reliefHeight}'
+)(new Function('window',citiesSource+';return window')({}),PocketGeo,'zh-CN','zh',s=>s)
+test('countries aggregate filtered places, cities group within countries',()=>{
+ const rows=[[38.72,-9.14,'Lisboa'],[38.71,-9.14,'Lisboa'],[41.15,-8.61,'Porto'],[40.42,-3.7,'Madrid']]
+ const points=rows.map(([lat,lng,area])=>({lat,lng,x:{area},coords:lat+','+lng}))
+ const {countries,cityList}=atlas.groupAtlas(points)
+ assert.equal(countries.get('PT').points.length,3)
+ assert.equal(countries.get('ES').points.length,1)
+ assert.equal(cityList.find(c=>c.label==='里斯本').points.length,2)
+ assert.equal(atlas.groupAtlas(points.slice(0,2)).countries.size,1)
+ assert.equal(atlas.groupAtlas([]).cityList.length,0)
+})
+test('country relief starts flat and climbs with count up to a cap',()=>{
+ assert.equal(atlas.reliefHeight(0),0)
+ assert.ok(atlas.reliefHeight(1)<atlas.reliefHeight(10))
+ assert.ok(atlas.reliefHeight(10000)<=14)
 })

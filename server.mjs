@@ -45,7 +45,7 @@ function mapReview(entry={},source='google_maps'){
 
 export async function latestReviews(dataId,language,key,request=fetch){
  if(!key||!/^0x[0-9a-f]+:0x[0-9a-f]+$/i.test(dataId||''))return []
- const params=new URLSearchParams({engine:'google_maps_reviews',data_id:dataId,hl:language,sort_by:'newestFirst',no_cache:'true',api_key:key})
+ const params=new URLSearchParams({engine:'google_maps_reviews',data_id:dataId,hl:language,sort_by:'newestFirst',api_key:key})
  const response=await request('https://serpapi.com/search.json?'+params,{signal:AbortSignal.timeout(8000)})
  if(!response.ok)throw Error('Reviews unavailable')
  const {reviews}=await response.json()
@@ -124,10 +124,13 @@ export async function yelpReviews(name,area='',key,request=fetch){
  },'yelp')).filter(Boolean).slice(0,3)
 }
 
-/** In-app review pack: Maps first (resolve data_id when missing), then TripAdvisor / Yelp. */
-export async function onlineReviews({dataId='',name='',area='',language='en'}={},key,request=fetch){
+/** In-app review pack: One provider per request. */
+export async function onlineReviews({dataId='',name='',area='',language='en',source='maps'}={},key,request=fetch){
  const empty={reviews:[],tripadvisor:[],yelp:[],dataId:''}
  if(!key)return empty
+ if(source==='tripadvisor')return {...empty,tripadvisor:await tripadvisorReviews(name,area,key,request).catch(()=>[])}
+ if(source==='yelp')return {...empty,yelp:await yelpReviews(name,area,key,request).catch(()=>[])}
+ if(source!=='maps')return empty
  let resolvedId=String(dataId||'').replace(/%3a/i,':')
  if(!/^0x[0-9a-f]+:0x[0-9a-f]+$/i.test(resolvedId)&&String(name||'').trim()){
   try{
@@ -135,12 +138,7 @@ export async function onlineReviews({dataId='',name='',area='',language='en'}={}
    if(hit?.dataId&&/^0x[0-9a-f]+:0x[0-9a-f]+$/i.test(hit.dataId))resolvedId=hit.dataId
   }catch{}
  }
- const [reviews,tripadvisor,yelp]=await Promise.all([
-  latestReviews(resolvedId,language,key,request).catch(()=>[]),
-  tripadvisorReviews(name,area,key,request).catch(()=>[]),
-  yelpReviews(name,area,key,request).catch(()=>[])
- ])
- return {reviews,tripadvisor,yelp,dataId:resolvedId||''}
+ return {...empty,reviews:await latestReviews(resolvedId,language,key,request).catch(()=>[]),dataId:resolvedId||''}
 }
 
 function mapsHostOk(hostname,pathname=''){
@@ -577,11 +575,6 @@ export async function resolveMapsShare({url='',text='',locale='en'}={},braveKey=
    }
   }catch{}
  }
- if(serpKey&&dataId){
-  try{
-   reviews=await latestReviews(dataId,language,serpKey,request)
-  }catch{reviews=[]}
- }
  if(isConsentTitle(name))name=''
  return {
   url:fromUrl.url||expanded.url||token,
@@ -613,6 +606,8 @@ export function localApp(key,reviewsKey){
    for await(const part of req){body+=part;if(body.length>limit){send(413);return null}}
    return JSON.parse(body)
   }
+  if(req.method==='GET'&&req.url==='/cities.js')return send(200,readFileSync(new URL('./web/cities.js',import.meta.url)),'text/javascript')
+  if(req.method==='GET'&&req.url==='/atlas.js')return send(200,readFileSync(new URL('./web/atlas.js',import.meta.url)),'text/javascript')
   if(req.method==='GET'&&req.url==='/'){
    const tags=['<meta name="place-resolve" content="1">']
    if(reviewsKey)tags.push('<meta name="place-search" content="serpapi">')
@@ -666,12 +661,12 @@ export function localApp(key,reviewsKey){
    const pack=reviewsKey
     ?await onlineReviews({
      dataId:typeof dataId==='string'?dataId:'',
-     name:placeName,
+     source:body.source, name:placeName,
      area:placeArea,
      language
     },reviewsKey).catch(()=>({reviews:[],tripadvisor:[],yelp:[],dataId:''}))
     :{reviews:[],tripadvisor:[],yelp:[],dataId:''}
-   const [about]=await Promise.all([web(false)])
+   const about=reviewsKey?[]:await web(false)
    send(200,JSON.stringify({
     recent:[],
     about,

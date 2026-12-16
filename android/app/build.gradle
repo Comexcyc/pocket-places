@@ -24,3 +24,7 @@ android {
     }
     sourceSets.main.assets.srcDirs = ['../../web']
 }
+
+dependencies {
+    implementation 'com.google.mlkit:text-recognition-chinese:16.0.1'
+}
