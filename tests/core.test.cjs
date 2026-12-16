@@ -466,7 +466,7 @@ async function receiveLink(lookup){
   source('let sharing=false','async function wikiIntro(')+
   source('async function ingestShare(','function commit(')+
   source('function nextShare()',"$('sheet').onclose")+
-  'let active=null,inbox=[],items=[];const $=()=>({open:false}),tr=s=>s,toast=()=>{};return window.receive'
+  'let active=null,inbox=[],items=[];const today={busy:()=>false},$=()=>({open:false}),tr=s=>s,toast=()=>{};return window.receive'
  )(window,rows=>{saved=rows[0];return true})
  receive('fixture.share',iphoneShare)
  await new Promise(resolve=>setImmediate(resolve))
