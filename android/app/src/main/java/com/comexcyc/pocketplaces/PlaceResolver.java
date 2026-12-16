@@ -22,7 +22,7 @@ final class PlaceResolver {
 
     private PlaceResolver() {}
 
-    static String onlineReviews(String dataId, String name, String area, String language) {
+    static String onlineReviews(String source, String dataId, String name, String area, String language) {
         JSONObject out = new JSONObject();
         try {
             out.put("reviews", new JSONArray());
@@ -31,11 +31,14 @@ final class PlaceResolver {
             out.put("dataId", "");
             String serpKey = BuildConfig.SERPAPI_KEY == null ? "" : BuildConfig.SERPAPI_KEY.trim();
             if (serpKey.isEmpty() || serpKey.contains("paste-your")) return out.toString();
-            String lang = (language == null || language.isBlank()) ? "en" : language.split("-")[0];
+            String lang = (language == null || language.trim().isEmpty()) ? "en" : language.split("-")[0];
+            if ("tripadvisor".equals(source)) return out.put("tripadvisor", tripadvisorReviews(name, area, serpKey)).toString();
+            if ("yelp".equals(source)) return out.put("yelp", yelpReviews(name, area, serpKey)).toString();
+            if (!"maps".equals(source)) return out.toString();
             String resolvedId = dataId == null ? "" : dataId.replaceAll("(?i)%3a", ":");
             if (!resolvedId.matches("(?i)0x[0-9a-f]+:0x[0-9a-f]+")
                 && name != null && !name.trim().isEmpty()) {
-                String query = (area == null || area.isBlank()) ? name.trim() : (name.trim() + " " + area.trim());
+                String query = (area == null || area.trim().isEmpty()) ? name.trim() : (name.trim() + " " + area.trim());
                 JSONObject hit = serpMaps(query, lang, serpKey, "");
                 String hitId = hit == null ? "" : hit.optString("dataId", "");
                 if (hitId.matches("(?i)0x[0-9a-f]+:0x[0-9a-f]+")) resolvedId = hitId;
@@ -43,8 +46,6 @@ final class PlaceResolver {
             if (resolvedId.matches("(?i)0x[0-9a-f]+:0x[0-9a-f]+")) {
                 out.put("reviews", serpReviews(resolvedId, lang, serpKey));
             }
-            out.put("tripadvisor", tripadvisorReviews(name, area, serpKey));
-            out.put("yelp", yelpReviews(name, area, serpKey));
             out.put("dataId", resolvedId);
         } catch (Exception ignored) {}
         return out.toString();
@@ -94,7 +95,7 @@ final class PlaceResolver {
                 out.put("name", name);
             }
             String coords = out.optString("coords", "");
-            String lang = (language == null || language.isBlank()) ? "en" : language.split("-")[0];
+            String lang = (language == null || language.trim().isEmpty()) ? "en" : language.split("-")[0];
             String serpKey = BuildConfig.SERPAPI_KEY == null ? "" : BuildConfig.SERPAPI_KEY.trim();
             String query = name.isEmpty()
                 ? (expanded.optString("url").isEmpty() ? token : expanded.optString("url"))
@@ -132,7 +133,7 @@ final class PlaceResolver {
             area = out.optString("area", "");
             coords = out.optString("coords", "");
             if (name.isEmpty() || area.isEmpty() || coords.isEmpty()) {
-                JSONObject geo = nominatim(name, area, coords, language == null || language.isBlank() ? "en" : language);
+                JSONObject geo = nominatim(name, area, coords, language == null || language.trim().isEmpty() ? "en" : language);
                 if (geo != null) {
                     if (name.isEmpty() || isConsentTitle(name)) {
                         String geoName = geo.optString("name", "");
@@ -147,11 +148,6 @@ final class PlaceResolver {
                 }
             }
             if (isConsentTitle(out.optString("name"))) out.put("name", "");
-            String dataId = out.optString("dataId", "");
-            if (!serpKey.isEmpty() && !serpKey.contains("paste-your")
-                && dataId.matches("(?i)0x[0-9a-f]+:0x[0-9a-f]+")) {
-                out.put("reviews", serpReviews(dataId, lang, serpKey));
-            }
             if (out.optString("source").isEmpty() && !out.optString("url").isEmpty()) out.put("source", "url");
         } catch (Exception ignored) {}
         return out.toString();
@@ -211,7 +207,7 @@ final class PlaceResolver {
             String endpoint = "https://serpapi.com/search.json?engine=google_maps_reviews&data_id=" +
                 URLEncoder.encode(dataId, StandardCharsets.UTF_8) +
                 "&hl=" + URLEncoder.encode(language, StandardCharsets.UTF_8) +
-                "&sort_by=newestFirst&no_cache=true&api_key=" +
+                "&sort_by=newestFirst&api_key=" +
                 URLEncoder.encode(key, StandardCharsets.UTF_8);
             JSONObject data = httpJson(endpoint);
             if (data == null) return out;
@@ -259,7 +255,7 @@ final class PlaceResolver {
         JSONArray out = new JSONArray();
         try {
             if (name == null || name.trim().isEmpty()) return out;
-            String query = (area == null || area.isBlank()) ? name.trim() : (name.trim() + " " + area.trim());
+            String query = (area == null || area.trim().isEmpty()) ? name.trim() : (name.trim() + " " + area.trim());
             String search = "https://serpapi.com/search.json?engine=tripadvisor&q=" +
                 URLEncoder.encode(query, StandardCharsets.UTF_8) +
                 "&ssrc=a&limit=8&api_key=" + URLEncoder.encode(key, StandardCharsets.UTF_8);
@@ -471,7 +467,7 @@ final class PlaceResolver {
     }
 
     private static boolean isConsentTitle(String raw) {
-        if (raw == null || raw.isBlank()) return false;
+        if (raw == null || raw.trim().isEmpty()) return false;
         String n = java.text.Normalizer.normalize(raw, java.text.Normalizer.Form.NFD)
             .replaceAll("\\p{M}+", "")
             .toLowerCase(Locale.ROOT)
@@ -726,7 +722,7 @@ final class PlaceResolver {
                 name == null ? "" : name,
                 area == null ? "" : area,
                 "",
-                language == null || language.isBlank() ? "en" : language
+                language == null || language.trim().isEmpty() ? "en" : language
             );
             if (geo == null) return new JSONObject().put("coords", "").toString();
             return new JSONObject()

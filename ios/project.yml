@@ -17,6 +17,10 @@ targets:
       - Secrets.swift
       - path: Secrets.plist
         buildPhase: resources
+      - path: ../web/atlas.js
+        buildPhase: resources
+      - path: ../web/cities.js
+        buildPhase: resources
       - path: ../web/index.html
         buildPhase: resources
       - Assets.xcassets
@@ -50,3 +54,4 @@ targets:
             NSExtensionActivationRule:
               NSExtensionActivationSupportsText: true
               NSExtensionActivationSupportsWebURLWithMaxCount: 1
+              NSExtensionActivationSupportsImageWithMaxCount: 1

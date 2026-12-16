@@ -42,6 +42,7 @@ final class PocketScene: UIResponder, UIWindowSceneDelegate, WKNavigationDelegat
             web.configuration.userContentController.addUserScript(languageScript)
         }
         let bridge = """
+        window.reviewsEnabled=\(!AppSecrets.serpAPIKey.isEmpty);
         window.__placeResolvePending=window.__placeResolvePending||{};
         window.placeResolveDone=function(id,result,error){
           var p=window.__placeResolvePending[id];if(!p)return;delete window.__placeResolvePending[id];
@@ -74,7 +75,7 @@ final class PocketScene: UIResponder, UIWindowSceneDelegate, WKNavigationDelegat
             window.__placeResolvePending[id]={resolve:resolve,reject:reject,timer:timer};
             try{
               window.webkit.messageHandlers.placeReviews.postMessage({
-                id:id,dataId:String(opts.dataId||''),name:String(opts.name||''),
+                id:id,source:String(opts.source||'maps'),dataId:String(opts.dataId||''),name:String(opts.name||''),
                 area:String(opts.area||''),locale:String(opts.locale||'')
               });
             }catch(err){
@@ -104,6 +105,7 @@ final class PocketScene: UIResponder, UIWindowSceneDelegate, WKNavigationDelegat
         """
         web.configuration.userContentController.addUserScript(
             WKUserScript(source: bridge, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        web.configuration.userContentController.add(self, name: "reviewSettings")
         web.configuration.userContentController.add(self, name: "done")
         web.configuration.userContentController.add(self, name: "placeResolve")
         web.configuration.userContentController.add(self, name: "placeReviews")
@@ -120,7 +122,7 @@ final class PocketScene: UIResponder, UIWindowSceneDelegate, WKNavigationDelegat
         window?.rootViewController = root
         window?.makeKeyAndVisible()
         let url = Bundle.main.url(forResource: "index", withExtension: "html")!
-        web.loadFileURL(url, allowingReadAccessTo: url)
+        web.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
     }
     func sceneDidBecomeActive(_ scene: UIScene) { drain() }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -129,6 +131,10 @@ final class PocketScene: UIResponder, UIWindowSceneDelegate, WKNavigationDelegat
         deliveredShares.removeAll()
         drain()
         let hasSerp = !AppSecrets.serpAPIKey.isEmpty
+        if showReviewSetup && !hasSerp {
+            showReviewSetup = false
+            configureReviews()
+        }
         webView.evaluateJavaScript("""
         if(document.head&&!document.querySelector('meta[name=place-resolve]')){
           var m=document.createElement('meta');m.name='place-resolve';m.content='native';document.head.appendChild(m);
@@ -147,12 +153,90 @@ final class PocketScene: UIResponder, UIWindowSceneDelegate, WKNavigationDelegat
             if deliveredShares.contains(id) { continue }
             guard let text = try? String(contentsOf: file, encoding: .utf8) else { continue }
             deliveredShares.insert(id)
-            web.callAsyncJavaScript("window.receive(id,text)", arguments: ["id": id, "text": text], in: nil, in: .page, completionHandler: nil)
+            web.callAsyncJavaScript("window.receive(id,text,id.endsWith('.note.share'))", arguments: ["id": id, "text": text], in: nil, in: .page, completionHandler: nil)
         }
     }
+    private var showReviewSetup = ProcessInfo.processInfo.arguments.contains("--setup-reviews")
+    private var validatingKey = false
+
+    private func copyText(_ zh: String, _ en: String, _ pt: String, _ es: String) -> String {
+        let lang = String((Locale.preferredLanguages.first ?? "en").prefix(2))
+        return ["zh": zh, "pt": pt, "es": es][lang] ?? en
+    }
+
+    private func configureReviews() {
+        guard !validatingKey, let root = window?.rootViewController, root.presentedViewController == nil else { return }
+        let hint = copyText("密钥仅保存到此 iPhone 的钥匙串。开启后，查询会把地点名称和位置发给 SerpApi。",
+                            "The key stays in this iPhone’s Keychain. Searches send place names and locations to SerpApi.",
+                            "A chave fica no Porta-chaves deste iPhone. As pesquisas enviam nomes e locais à SerpApi.",
+                            "La clave se guarda en el llavero de este iPhone. Las consultas envían nombres y ubicaciones a SerpApi.")
+        let box = UIAlertController(title: "SerpApi", message: hint, preferredStyle: .alert)
+        box.addTextField { field in
+            field.placeholder = "SerpApi API Key"
+            field.isSecureTextEntry = true
+            field.autocapitalizationType = .none
+            field.autocorrectionType = .no
+            field.keyboardType = .asciiCapable
+        }
+        box.addAction(UIAlertAction(title: copyText("验证并保存", "Verify and save", "Verificar e guardar", "Verificar y guardar"), style: .default) { [weak self, weak box] _ in
+            guard let self, let field = box?.textFields?.first else { return }
+            let value = (field.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            field.text = ""
+            self.validatingKey = true
+            self.notice(self.copyText("正在验证密钥…", "Verifying key…", "A verificar…", "Verificando…"))
+            Task {
+                do {
+                    let left = try await AppSecrets.validateAndSave(value)
+                    self.settingsChanged(left == 0
+                        ? self.copyText("已保存，当前额度已用完", "Saved. No searches left.", "Guardada. Sem saldo.", "Guardada. Sin saldo.")
+                        : self.copyText("在线评价已开启", "Online reviews enabled", "Avaliações ativadas", "Reseñas activadas"))
+                } catch {
+                    let hint: String
+                    switch error {
+                    case AppSecrets.ValidationError.invalid:
+                        hint = self.copyText("请检查密钥是否完整有效", "Check your API key", "Verifique a chave", "Revisa la clave")
+                    case AppSecrets.ValidationError.storage:
+                        hint = self.copyText("无法写入钥匙串", "Keychain unavailable", "Porta-chaves indisponível", "Llavero no disponible")
+                    default:
+                        hint = self.copyText("验证失败，请检查网络后重试", "Could not verify. Retry when online.", "Tente novamente com Internet", "Reintenta con conexión")
+                    }
+                    self.notice(hint)
+                }
+                self.validatingKey = false
+            }
+        })
+        box.addAction(UIAlertAction(title: copyText("获取密钥", "Get API key", "Obter chave", "Obtener clave"), style: .default) { _ in
+            UIApplication.shared.open(URL(string: "https://serpapi.com/manage-api-key")!)
+        })
+        if AppSecrets.deviceKey != nil {
+            box.addAction(UIAlertAction(title: copyText("移除本机密钥", "Remove device key", "Remover chave local", "Eliminar clave local"), style: .destructive) { [weak self] _ in
+                guard let self else { return }
+                if AppSecrets.saveDeviceKey(nil) {
+                    self.settingsChanged(self.copyText("已移除本机密钥", "Device key removed", "Chave removida", "Clave eliminada"))
+                } else { self.notice(self.copyText("移除失败", "Removal failed", "Erro ao remover", "Error al eliminar")) }
+            })
+        }
+        box.addAction(UIAlertAction(title: copyText("取消", "Cancel", "Cancelar", "Cancelar"), style: .cancel))
+        root.present(box, animated: true)
+    }
+
+    private func notice(_ text: String) {
+        web.callAsyncJavaScript("toast(text)", arguments: ["text": text], in: nil, in: .page, completionHandler: nil)
+    }
+
+    private func settingsChanged(_ text: String) {
+        web.callAsyncJavaScript("reviewSettingsChanged(enabled); toast(text)",
+            arguments: ["enabled": !AppSecrets.serpAPIKey.isEmpty, "text": text], in: nil, in: .page, completionHandler: nil)
+    }
+
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        if message.name == "reviewSettings" {
+            guard message.frameInfo.isMainFrame, message.frameInfo.request.url?.isFileURL == true else { return }
+            configureReviews()
+            return
+        }
         if message.name == "done" {
-            guard let dir, let id = message.body as? String, id.hasSuffix(".share"), UUID(uuidString: String(id.dropLast(6))) != nil else { return }
+            guard let dir, let id = message.body as? String, id.hasSuffix(".share"), let uuid = UUID(uuidString: String(id.prefix(36))), [".share", ".note.share"].contains(String(id.dropFirst(36))), uuid.uuidString == String(id.prefix(36)) else { return }
             deliveredShares.remove(id)
             try? FileManager.default.removeItem(at: dir.appendingPathComponent(id))
             return
@@ -161,12 +245,13 @@ final class PocketScene: UIResponder, UIWindowSceneDelegate, WKNavigationDelegat
               let id = body["id"] as? String else { return }
         let language = Locale.preferredLanguages.first ?? "en"
         if message.name == "placeReviews" {
+            let source = body["source"] as? String ?? "maps"
             let dataId = body["dataId"] as? String ?? ""
             let name = body["name"] as? String ?? ""
             let area = body["area"] as? String ?? ""
             let locale = body["locale"] as? String ?? language
             Task.detached(priority: .userInitiated) { [weak web] in
-                let result = await MapsResolve.onlineReviews(dataId: dataId, name: name, area: area, language: locale)
+                let result = await MapsResolve.onlineReviews(source: source, dataId: dataId, name: name, area: area, language: locale)
                 let payload: String
                 if let data = try? JSONSerialization.data(withJSONObject: result),
                    let json = String(data: data, encoding: .utf8) {
@@ -279,7 +364,7 @@ enum MapsResolve {
         var source = name.isEmpty ? "" : "url"
         var rating = 0.0
         var intro = ""
-        var reviews: [[String: Any]] = []
+        let reviews: [[String: Any]] = []
         let lang = language.split(separator: "-").first.map(String.init) ?? "en"
         let serpKey = AppSecrets.serpAPIKey
         let query = name.isEmpty ? (expanded.url.isEmpty ? token : expanded.url) : name
@@ -309,9 +394,6 @@ enum MapsResolve {
             }
         }
         if isConsentTitle(name) { name = "" }
-        if !serpKey.isEmpty && dataId.range(of: #"^0x[0-9a-f]+:0x[0-9a-f]+$"#, options: [.regularExpression, .caseInsensitive]) != nil {
-            reviews = await serpReviews(dataId: dataId, language: lang, key: serpKey)
-        }
         let finalURL = details.url.isEmpty ? expanded.url : details.url
         return [
             "url": finalURL,
@@ -396,7 +478,6 @@ enum MapsResolve {
             URLQueryItem(name: "data_id", value: dataId),
             URLQueryItem(name: "hl", value: language),
             URLQueryItem(name: "sort_by", value: "newestFirst"),
-            URLQueryItem(name: "no_cache", value: "true"),
             URLQueryItem(name: "api_key", value: key)
         ]
         guard let url = components.url else { return [] }
@@ -433,12 +514,15 @@ enum MapsResolve {
         }
     }
 
-    nonisolated static func onlineReviews(dataId: String, name: String, area: String, language: String) async -> [String: Any] {
+    nonisolated static func onlineReviews(source: String, dataId: String, name: String, area: String, language: String) async -> [String: Any] {
         let key = AppSecrets.serpAPIKey
         let lang = language.split(separator: "-").first.map(String.init) ?? "en"
         guard !key.isEmpty else {
             return ["reviews": [] as [Any], "tripadvisor": [] as [Any], "yelp": [] as [Any], "dataId": ""]
         }
+        if source == "tripadvisor" { return ["tripadvisor": await tripadvisorReviews(name: name, area: area, key: key)] }
+        if source == "yelp" { return ["yelp": await yelpReviews(name: name, area: area, key: key)] }
+        guard source == "maps" else { return [:] }
         var resolvedId = dataId.replacingOccurrences(of: "%3A", with: ":", options: .caseInsensitive)
         if resolvedId.range(of: #"^0x[0-9a-f]+:0x[0-9a-f]+$"#, options: [.regularExpression, .caseInsensitive]) == nil,
            !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -448,8 +532,6 @@ enum MapsResolve {
                 resolvedId = hit.dataId
             }
         }
-        async let tripadvisor = tripadvisorReviews(name: name, area: area, key: key)
-        async let yelp = yelpReviews(name: name, area: area, key: key)
         let maps: [[String: Any]]
         if resolvedId.range(of: #"^0x[0-9a-f]+:0x[0-9a-f]+$"#, options: [.regularExpression, .caseInsensitive]) != nil {
             maps = await serpReviews(dataId: resolvedId, language: lang, key: key)
@@ -458,8 +540,6 @@ enum MapsResolve {
         }
         return [
             "reviews": maps,
-            "tripadvisor": await tripadvisor,
-            "yelp": await yelp,
             "dataId": resolvedId
         ]
     }
